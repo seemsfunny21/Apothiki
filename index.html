@@ -48,7 +48,7 @@ let step=null,preferredRoute=null;
 function pending(k){return (CATS.some(c=>c[0]===k)?routes():jobs(date).some(j=>j[0]===k)?[JR]:[]).filter(r=>!ids(k,r).length&&!skip(k,r))}
 function steps(){return [...CATS,...jobs(date)]}
 function nextStep(k,dir=1,onlyPending=true){const a=steps(),i=a.findIndex(c=>c[0]===k);for(let n=1;n<=a.length;n++){const x=a[((i+dir*n)%a.length+a.length)%a.length][0];if(!onlyPending||pending(x).length)return x}return null}
-function advance(k,r){preferredRoute=r===JR?null:r;step=nextStep(k);}
+function advance(k,r){preferredRoute=r===JR?null:r;const pick=CATS.map(c=>c[0]),other=jobs(date).map(c=>c[0]),first=pick.includes(k)?pick:other,second=pick.includes(k)?other:pick,i=first.indexOf(k);const order=[...first.slice(i+1),...first.slice(0,i+1),...second];step=order.find(x=>pending(x).length)||null;}
 function renderPicking(){const rs=routes(),js=jobs(date),all=rs.flatMap(r=>CATS.map(([k])=>[k,r])).concat(js.map(([k])=>[k,JR])),done=all.filter(([k,r])=>ids(k,r).length||skip(k,r)),n=all.filter(([k,r])=>r!==JR&&ids(k,r).length).length,t=rs.length*4,jn=js.filter(([k])=>ids(k,JR).length).length;
 const available=steps();if(!step||!available.some(c=>c[0]===step))step=available.find(([k])=>pending(k).length)?.[0]||null;
 const current=available.find(c=>c[0]===step),editingDone=draft&&(ids(draft.k,draft.r).length||skip(draft.k,draft.r)),left=current?pending(step):[],isJob=JOBS.some(j=>j[0]===step);
