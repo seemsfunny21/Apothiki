@@ -145,6 +145,14 @@ main{max-width:680px;padding:10px 10px 20px}.tabs{margin-bottom:6px}.tabs button
 .wiz-top button[data-tab="settings"]{min-height:44px;padding:5px 9px}
 .daybar{grid-template-columns:44px minmax(0,1fr) 44px}
 @media(max-width:350px){.wiz-top{gap:3px}.wiz-top button[data-tab="settings"]{padding:4px 6px}.wiz-top .wiz-counter{min-width:30px;font-size:10px}}
+
+/* Keep the embedded mobile layout steady while images and sync status update. */
+html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.wiz-card .names{grid-auto-rows:48px}
+.wiz-card .names button{height:48px;min-height:48px;max-height:48px;align-self:stretch}
+.wiz-card .names .staff-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media(min-width:650px){.wiz-card .names{grid-auto-rows:52px}.wiz-card .names button{height:52px;min-height:52px;max-height:52px}}
+@media(max-width:350px){.wiz-card .names{grid-auto-rows:46px}.wiz-card .names button{height:46px;min-height:46px;max-height:46px}}
 </style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Picking</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
@@ -226,7 +234,7 @@ async function syncStaff({quiet=false}={}){
 }
 async function logoutWork(){const current=getWorkToken();if(!current)return;if(!confirm("Αποσύνδεση από όλες τις εφαρμογές εργασίας στη συσκευή; Οι τοπικές καταχωρίσεις διατηρούνται."))return;try{await workCall(AUTH_SOURCE,"logout",{},current)}catch{}if(getWorkToken()===current){workToken=current;setWorkToken("");}workPhotos.clear();location.reload();}
 function syncLabel(){return workConnected?"✓ Κοινό προσωπικό και άδειες":data.leaveSyncedAt?"⚠ Τελευταία τοπική ενημέρωση · οι άδειες μπορεί να άλλαξαν":"⚠ Δεν έχουν συγχρονιστεί οι άδειες"}
-function syncControl(){return workConnected?"":'<div class="panel section" style="padding:8px"><small>'+esc(syncLabel())+'</small> '+(!getWorkToken()?'<button data-act="sync-staff">Σύνδεση εργασίας</button>':'')+'</div>'}
+function syncControl(){return (workConnected||(getWorkToken()&&data.leaveSyncedAt&&!workProblem))?"":'<div class="panel section" style="padding:8px"><small>'+esc(syncLabel())+'</small> '+(!getWorkToken()?'<button data-act="sync-staff">Σύνδεση εργασίας</button>':'')+'</div>'}
 
 let cloudBusy=false,cloudAdmin=false,cloudRemote=null,cloudTimer=null,cloudMessage="Τοπικό ιστορικό · σύνδεση για συγχρονισμό",cloudMode="local";
 const clone=v=>JSON.parse(JSON.stringify(v));
@@ -240,7 +248,7 @@ function cloudComparable(v){const {people,...rest}=v;return stable(rest)}
 function cloudDirty(s=cloudSnapshot()){return !data.cloudBase||cloudComparable(data.cloudBase)!==cloudComparable(s)}
 function hasLocalWork(){return Object.keys(data.days).length>0||(data.weeklyHistory||[]).length>0||Object.values(data.plans||{}).some(p=>Object.keys(p||{}).length>0)}
 function cloudBadge(message,mode){cloudMessage=message;cloudMode=mode;const target=el("cloudBar");if(!target)return;const tag=document.querySelector(".local-tag");if(tag)tag.textContent=mode==="synced"?"Κοινό ιστορικό":"Τοπικό ιστορικό";const token=getWorkToken();
- target.hidden=mode==="synced"&&!!token;
+ target.hidden=!!token&&(mode==="synced"||((mode==="local"||mode==="loading")&&Number(data.cloudRevision)>0));
  target.innerHTML='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="flex:1">'+esc(message)+'</small>'+(!token?'<button data-act="sync-staff">Σύνδεση</button>':mode==="error"?'<button data-act="cloud-refresh">Επανάληψη</button>':"")+'</div>'+
  (mode==="initial"&&cloudAdmin?'<small>Η αρχική μεταφορά είναι διαθέσιμη στις ρυθμίσεις Admin.</small>':"")+
  (mode==="conflict"?'<div class="wiz-actions"><button data-act="cloud-backup">Λήψη τοπικού backup</button><button data-act="cloud-adopt">Φόρτωση κοινής έκδοσης</button></div>':"");
