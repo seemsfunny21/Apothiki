@@ -88,11 +88,11 @@ function notify(s){el("status").textContent=s}
 let persistedRaw=null;try{persistedRaw=localStorage.getItem(KEY)}catch{}
 function save(change,queue=true){const before=JSON.stringify(data);try{if(localStorage.getItem(KEY)!==persistedRaw){notify("Η Αποθήκη άλλαξε σε άλλη καρτέλα. Κάνε ανανέωση πριν συνεχίσεις.");return false}change();const next=JSON.stringify(data);localStorage.setItem(KEY,next);persistedRaw=next;if(queue&&getWorkToken())scheduleCloud();return true}catch{data=JSON.parse(before);notify("Η αποθήκευση απέτυχε. Δεν άλλαξαν τα δεδομένα.");return false}}
 
-const STAFF_SOURCE="https://oikcdjnxkmgrpyedxera.supabase.co/functions/v1/work-directory",AUTH_SOURCE="https://zrbmsziipzabnniqcpav.supabase.co/functions/v1/predictions-account",WORK_KEY="work-directory:session-v1";
+const STAFF_SOURCE="https://oikcdjnxkmgrpyedxera.supabase.co/functions/v1/work-directory",AUTH_SOURCE="https://zrbmsziipzabnniqcpav.supabase.co/functions/v1/predictions-account",WORK_KEY="predictions-session-v1";
 const STAFF_ALIASES=Object.freeze({"16c2cc7d-70b3-4c1e-b8f3-e963cbad351e":"82478df4-2b00-4ce1-97c9-3eb423a92e02","0c21933f-19ee-4021-abac-8548b498fbe3":"eb9c9dc4-eb4e-458a-ac00-6015317e2840","6157d020-6724-4ede-8ee7-8b19741263d3":"19500192-c1b2-4f3f-b8fd-bbce909f71e4","e3f2c937-92ee-4c89-85df-b059c7acfdb8":"d2d16d73-52fc-449b-9b24-e1ef57be1ad6"});
 let staffSyncBusy=false,workLoginBusy=false,workPhotos=new Map(),workToken="",workConnected=false,workProblem="";
-function getWorkToken(){try{return sessionStorage.getItem(WORK_KEY)||""}catch{return ""}}
-function setWorkToken(t){workToken=t;try{if(t)sessionStorage.setItem(WORK_KEY,t);else sessionStorage.removeItem(WORK_KEY)}catch{}}
+function getWorkToken(){try{return localStorage.getItem(WORK_KEY)||""}catch{return ""}}
+function setWorkToken(t){const old=workToken;workToken=t||"";try{if(t)localStorage.setItem(WORK_KEY,t);else if(localStorage.getItem(WORK_KEY)===old)localStorage.removeItem(WORK_KEY)}catch{}}
 async function workCall(url,action,fields={},token=""){const response=await fetch(url,{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",...(token?{"x-predictions-session":token}:{})},body:JSON.stringify({action,...fields}),signal:AbortSignal.timeout(15000)});const payload=await response.json();if(!response.ok||payload.error){const e=Error(payload.error||"Αποτυχία σύνδεσης.");e.status=response.status;throw e}return payload}
 function rosterFromSource(records){
  if(!Array.isArray(records)||!records.length||records.length>1000||records.some(s=>!s||typeof s.id!=="string"||typeof s.name!=="string"||typeof s.active!=="boolean"||!["driver","warehouse","accounting","other"].includes(s.role))||new Set(records.map(s=>s.id)).size!==records.length)throw Error("Μη έγκυρο κοινό μητρώο.");
@@ -147,7 +147,7 @@ async function syncStaff({quiet=false}={}){
   if(draft)draft.ids=draft.ids.filter(id=>canSelect(id)||ids(draft.k,draft.r).includes(id));
   if(tab==="picking"){if(draft&&el("inline"))renderPicker();else render()}else if(!quiet&&tab==="settings")render();
   if(!quiet)notify("Ενημερώθηκαν "+data.staff.filter(s=>s.active).length+" εργαζόμενοι και οι άδειες.");void refreshCloud();
- }catch(e){workConnected=false;workPhotos.clear();workProblem=e.message;if([401,403].includes(e.status)&&token===getWorkToken())setWorkToken("");if(!quiet)notify("Δεν έγινε ενημέρωση: "+e.message+". Το ιστορικό διατηρήθηκε.");}
+ }catch(e){workConnected=false;workPhotos.clear();workProblem=e.message;if(e.status===401&&token===getWorkToken()){workToken=token;setWorkToken("")}if(!quiet)notify("Δεν έγινε ενημέρωση: "+e.message+". Το ιστορικό διατηρήθηκε.");}
  finally{staffSyncBusy=false;if(tab==="picking"&&draft&&el("inline"))renderPicker();else if(!quiet&&tab==="settings")render()}
 }
 function syncLabel(){return workConnected?"✓ Κοινό προσωπικό και άδειες":data.leaveSyncedAt?"⚠ Τελευταία τοπική ενημέρωση · οι άδειες μπορεί να άλλαξαν":"⚠ Δεν έχουν συγχρονιστεί οι άδειες"}
@@ -320,5 +320,5 @@ document.addEventListener("change",e=>{const {id,value}=e.target;if(id==="date"&
 document.addEventListener("submit",e=>{if(e.target.id==="pinForm"){e.preventDefault();void submitPin(el("settingsPin").value)}});
 document.addEventListener("input",e=>{if(e.target.id==="settingsPin"){e.target.value=e.target.value.replace(/[^0-9]/g,"").slice(0,4);el("pinError").textContent=""}if(e.target.id==="search"){query=e.target.value;renderNames()}});
 if(typeof window!=="undefined"&&window.self!==window.top)document.documentElement.classList.add("embedded");
-render();cloudBadge(cloudMessage,cloudMode);void syncStaff({quiet:true});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void syncStaff({quiet:true})});setInterval(()=>{if(document.visibilityState==="visible"&&getWorkToken())void syncStaff({quiet:true})},120000);
+window.addEventListener("storage",e=>{if(e.key===WORK_KEY||e.key===null)location.reload()});render();cloudBadge(cloudMessage,cloudMode);void syncStaff({quiet:true});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void syncStaff({quiet:true})});setInterval(()=>{if(document.visibilityState==="visible"&&getWorkToken())void syncStaff({quiet:true})},120000);
 </script></body></html>
