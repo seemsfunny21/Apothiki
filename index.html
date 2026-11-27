@@ -74,7 +74,7 @@ main{max-width:680px;padding:10px 10px 20px}.tabs{margin-bottom:6px}.tabs button
 </style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Picking</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
-<div id="screen"></div><div id="status" role="status" class="status"></div>
+<div id="cloudBar" class="panel section" style="padding:7px"></div><div id="screen"></div><div id="status" role="status" class="status"></div>
 </main><dialog id="picker"><div id="pickerContent"></div></dialog>
 <script>
 "use strict";
@@ -85,7 +85,7 @@ const athensDay=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-GB",
 function read(){try{const x=JSON.parse(localStorage.getItem(KEY)||"null");if(x?.version===1&&Array.isArray(x.staff)&&x.plans&&x.days)return x}catch{}return {version:1,staff:[],plans:{winter:{},summer:{}},days:{},season:"winter"}}
 let data=read(),date=athensDay(),month=date.slice(0,7),tab="picking",draft=null,query="",showDone=false,period="day",group="pick",planDay=Math.min(5,Math.max(1,weekday(date)));
 function notify(s){el("status").textContent=s}
-function save(change){const before=JSON.stringify(data);try{change();localStorage.setItem(KEY,JSON.stringify(data));return true}catch{data=JSON.parse(before);notify("Η αποθήκευση απέτυχε. Δεν άλλαξαν τα δεδομένα.");return false}}
+function save(change,queue=true){const before=JSON.stringify(data);try{change();localStorage.setItem(KEY,JSON.stringify(data));if(queue&&getWorkToken())scheduleCloud();return true}catch{data=JSON.parse(before);notify("Η αποθήκευση απέτυχε. Δεν άλλαξαν τα δεδομένα.");return false}}
 
 const STAFF_SOURCE="https://oikcdjnxkmgrpyedxera.supabase.co/functions/v1/work-directory",AUTH_SOURCE="https://zrbmsziipzabnniqcpav.supabase.co/functions/v1/predictions-account",WORK_KEY="work-directory:session-v1";
 const STAFF_ALIASES=Object.freeze({"16c2cc7d-70b3-4c1e-b8f3-e963cbad351e":"82478df4-2b00-4ce1-97c9-3eb423a92e02","0c21933f-19ee-4021-abac-8548b498fbe3":"eb9c9dc4-eb4e-458a-ac00-6015317e2840","6157d020-6724-4ede-8ee7-8b19741263d3":"19500192-c1b2-4f3f-b8fd-bbce909f71e4","e3f2c937-92ee-4c89-85df-b059c7acfdb8":"d2d16d73-52fc-449b-9b24-e1ef57be1ad6"});
@@ -140,17 +140,89 @@ async function syncStaff({quiet=false}={}){
   rosterFromSource(payload.staff);
   // Preserve the exact old local data before the first canonical sync.
   if(!data.canonicalLinked){try{if(!localStorage.getItem(KEY+":before-canonical"))localStorage.setItem(KEY+":before-canonical",JSON.stringify(data))}catch{throw Error("Δεν δημιουργήθηκε αντίγραφο ασφαλείας. Η μεταφορά δεν έγινε.")}}
-  if(!save(()=>{applyRoster(payload.staff,payload.leaves);data.canonicalLinked=true}))return;
+  if(!save(()=>{applyRoster(payload.staff,payload.leaves);data.canonicalLinked=true},false))return;
   workToken=token;workConnected=true;workProblem="";
   try{const p=await workCall(AUTH_SOURCE,"work_photos",{},token);if(token===getWorkToken())workPhotos=new Map((p.photos||[]).filter(v=>workPhoto(v.avatar)).map(v=>[v.staff_id,v.avatar]))}catch{workPhotos.clear()}
   if(draft)draft.ids=draft.ids.filter(id=>canSelect(id)||ids(draft.k,draft.r).includes(id));
   if(tab==="picking"){if(draft&&el("inline"))renderPicker();else render()}else if(!quiet&&tab==="settings")render();
-  if(!quiet)notify("Ενημερώθηκαν "+data.staff.filter(s=>s.active).length+" εργαζόμενοι και οι άδειες.");
+  if(!quiet)notify("Ενημερώθηκαν "+data.staff.filter(s=>s.active).length+" εργαζόμενοι και οι άδειες.");void refreshCloud();
  }catch(e){workConnected=false;workPhotos.clear();workProblem=e.message;if([401,403].includes(e.status)&&token===getWorkToken())setWorkToken("");if(!quiet)notify("Δεν έγινε ενημέρωση: "+e.message+". Το ιστορικό διατηρήθηκε.");}
  finally{staffSyncBusy=false;if(tab==="picking"&&draft&&el("inline"))renderPicker();else if(!quiet&&tab==="settings")render()}
 }
 function syncLabel(){return workConnected?"✓ Κοινό προσωπικό και άδειες":data.leaveSyncedAt?"⚠ Τελευταία τοπική ενημέρωση · οι άδειες μπορεί να άλλαξαν":"⚠ Δεν έχουν συγχρονιστεί οι άδειες"}
 function syncControl(){return '<div class="panel section" style="padding:8px"><small>'+esc(syncLabel())+'</small> <button data-act="sync-staff" '+(staffSyncBusy?"disabled":"")+'>'+(staffSyncBusy?"Ενημέρωση…":getWorkToken()?"↻ Ενημέρωση":"Σύνδεση εργασίας")+'</button></div>'}
+
+let cloudBusy=false,cloudAdmin=false,cloudRemote=null,cloudTimer=null,cloudMessage="Τοπικό ιστορικό · σύνδεση για συγχρονισμό",cloudMode="local";
+const clone=v=>JSON.parse(JSON.stringify(v));
+function stable(v){if(v===null||typeof v!=="object")return JSON.stringify(v);if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";return "{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}"}
+function cloudSnapshot(){
+ const days=clone(data.days),people=Object.create(null),byId=new Map(data.staff.map(s=>[s.id,s]));
+ for(const d of Object.values(days)){d.skipped??={};for(const rs of Object.values(d.entries||{}))for(const [r,ps] of Object.entries(rs)){rs[r]=ps.map(id=>{const s=byId.get(id),key=s?.sourceId||id;people[key]=s?.name||"Παλαιά εγγραφή";return key})}}
+ return {version:1,days,people,plans:clone(data.plans),weeklyHistory:clone(data.weeklyHistory||[]),season:data.season};
+}
+function cloudComparable(v){const {people,...rest}=v;return stable(rest)}
+function cloudDirty(s=cloudSnapshot()){return !data.cloudBase||cloudComparable(data.cloudBase)!==cloudComparable(s)}
+function hasLocalWork(){return Object.keys(data.days).length>0||(data.weeklyHistory||[]).length>0||Object.values(data.plans||{}).some(p=>Object.keys(p||{}).length>0)}
+function cloudBadge(message,mode){cloudMessage=message;cloudMode=mode;const target=el("cloudBar");if(!target)return;const tag=document.querySelector(".local-tag");if(tag)tag.textContent=mode==="synced"?"Κοινό ιστορικό":"Τοπικό ιστορικό";
+ target.innerHTML='<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><small style="flex:1">'+esc(message)+'</small><button data-act="cloud-refresh" '+(cloudBusy?"disabled":"")+'>'+(getWorkToken()?"↻":"Σύνδεση")+'</button></div>'+
+ (mode==="initial"&&cloudAdmin?'<button class="wide active" data-act="cloud-init">Αρχική μεταφορά στο Supabase</button>':"")+
+ (mode==="conflict"?'<div class="wiz-actions"><button data-act="cloud-backup">Λήψη τοπικού backup</button><button data-act="cloud-adopt">Φόρτωση κοινής έκδοσης</button></div>':"");
+}
+function scheduleCloud(){if(cloudTimer!==null)clearTimeout(cloudTimer);cloudTimer=setTimeout(()=>{cloudTimer=null;void refreshCloud()},650)}
+function setCloudBase(s,revision){return save(()=>{data.cloudBase=clone(s);data.cloudRevision=revision},false)}
+function applyCloud(s,revision,{backup=false}={}){
+ if(!s||s.version!==1||!s.days||!s.people||!s.plans||!Array.isArray(s.weeklyHistory))throw Error("Μη έγκυρο κοινό ιστορικό.");
+ if(backup){try{localStorage.setItem(KEY+":before-cloud-"+Date.now(),JSON.stringify(data))}catch{throw Error("Δεν υπάρχει χώρος για ασφαλές αντίγραφο. Κάνε πρώτα λήψη backup.")}}
+ const ok=save(()=>{
+  const bySource=new Map(data.staff.filter(p=>p.sourceId).map(p=>[p.sourceId,p]));
+  const byId=new Map(data.staff.map(p=>[p.id,p]));
+  const idMap=new Map();
+  for(const [key,n] of Object.entries(s.people)){let p=bySource.get(key)||byId.get(key);if(!p){p={id:key,name:n,role:"warehouse",active:false};data.staff.push(p);byId.set(key,p)}idMap.set(key,p.id)}
+  const days=clone(s.days);
+  for(const d of Object.values(days))for(const rs of Object.values(d.entries||{}))for(const [r,ps] of Object.entries(rs))rs[r]=ps.map(id=>idMap.get(id)||bySource.get(id)?.id||id);
+  data.days=days;data.plans=clone(s.plans);data.weeklyHistory=clone(s.weeklyHistory);data.season=s.season;data.cloudRevision=revision;data.cloudBase=clone(s);
+ },false);
+ if(!ok)throw Error("Δεν αποθηκεύτηκε το κοινό ιστορικό στη συσκευή.");
+ draft=null;deferred.clear();render();
+}
+async function refreshCloud(action="refresh"){
+ if(cloudBusy)return;const token=getWorkToken();if(!token){cloudBadge("Τοπικό ιστορικό · σύνδεση για συγχρονισμό","local");if(action==="manual")showWorkLogin();return}
+ cloudBusy=true;cloudBadge("Έλεγχος κοινού ιστορικού…","loading");
+ try{
+ const remote=await workCall(STAFF_SOURCE,"warehouse_read",{},token);
+ if(token!==getWorkToken())return;
+ cloudAdmin=remote.is_admin===true;cloudRemote=remote;
+ const local=cloudSnapshot(),rev=Number(remote.revision)||0,baseRev=Number(data.cloudRevision)||0;
+ if(action==="adopt"){
+  if(!rev||!remote.snapshot)return;
+  if(!confirm("Να φορτωθεί το κοινό ιστορικό; Το τοπικό αντίγραφο θα διατηρηθεί ως backup.")){cloudBadge("Υπάρχουν διαφορετικά τοπικά δεδομένα.","conflict");return}
+  applyCloud(remote.snapshot,rev,{backup:true});cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return
+ }
+ if(!rev){
+  if(baseRev){cloudBadge("Το κοινό ιστορικό δεν βρέθηκε. Τα τοπικά δεδομένα διατηρήθηκαν.","conflict");return}
+  if(action!=="init"){cloudBadge(cloudAdmin?"Έτοιμο για αρχική μεταφορά από αυτή τη συσκευή.":"Ο Admin πρέπει να μεταφέρει πρώτα το ιστορικό.","initial");return}
+  if(!cloudAdmin||!confirm("Να δημοσιευτεί το ιστορικό αυτής της συσκευής ως αρχικό κοινό ιστορικό;")){cloudBadge("Η αρχική μεταφορά δεν έγινε.","initial");return}
+  try{localStorage.setItem(KEY+":before-cloud-initial",JSON.stringify(data))}catch{throw Error("Αδυναμία δημιουργίας τοπικού backup.")}
+ }else if(!baseRev){
+  if(cloudComparable(local)===cloudComparable(remote.snapshot)){if(!setCloudBase(remote.snapshot,rev))throw Error("Αδυναμία αποθήκευσης έκδοσης.");cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return}
+  if(!hasLocalWork()){applyCloud(remote.snapshot,rev);cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return}
+  cloudBadge("Υπάρχουν διαφορετικά τοπικά δεδομένα. Δεν αντικαταστάθηκαν.","conflict");return
+ }else if(rev!==baseRev){
+  if(cloudComparable(local)===cloudComparable(remote.snapshot)){if(!setCloudBase(remote.snapshot,rev))throw Error("Αδυναμία αποθήκευσης έκδοσης.");cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return}
+  if(cloudDirty(local)){cloudBadge("Ταυτόχρονες αλλαγές. Το τοπικό ιστορικό διατηρήθηκε.","conflict");return}
+  applyCloud(remote.snapshot,rev);cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return
+ }else if(!cloudDirty(local)){cloudBadge("✓ Κοινό ιστορικό · έκδοση "+rev,"synced");return}
+ const sent=cloudSnapshot();
+ const result=await workCall(STAFF_SOURCE,"warehouse_write",{revision:rev,snapshot:sent},token);
+ if(token!==getWorkToken())return;
+ if(!result.ok||!Number.isSafeInteger(result.revision))throw Error("Η αποθήκευση δεν επιβεβαιώθηκε.");
+ if(!setCloudBase(sent,result.revision))throw Error("Η βάση ενημερώθηκε αλλά δεν αποθηκεύτηκε η τοπική έκδοση. Κάνε ανανέωση.");
+ cloudBadge("✓ Κοινό ιστορικό · έκδοση "+result.revision,"synced");
+ if(cloudDirty())scheduleCloud();
+ }catch(e){if(e.status===409)cloudBadge("Ταυτόχρονες αλλαγές. Το τοπικό ιστορικό διατηρήθηκε.","conflict");else cloudBadge("⚠ Τοπικό ιστορικό · "+e.message,"error")}
+ finally{cloudBusy=false;cloudBadge(cloudMessage,cloudMode)}
+}
+
 const rec=()=>data.days[date],season=()=>rec()?.season||data.season;
 function legacyWeek(){return Object.fromEntries(DAYS.map((_,i)=>{const w=i+1,active=safe(data.plans[data.season]?.[w]||[]),all=safe([...BASE,...(data.plans.winter?.[w]||[]),...(data.plans.summer?.[w]||[])]);return [w,all.map(name=>({name,enabled:BASE.includes(name)||active.includes(name)}))]}))}
 function weeklyAt(d){const revisions=Array.isArray(data.weeklyHistory)?data.weeklyHistory:[];return [...revisions].sort((a,b)=>b.from.localeCompare(a.from)).find(x=>x.from<=d)?.week||legacyWeek()}
@@ -229,7 +301,7 @@ function renderPicker(){const target=el("inline");if(!target||!draft)return;cons
 function renderHistory(){const ds=Object.entries(data.days).filter(([d])=>d.startsWith(month)).sort(([a],[b])=>b.localeCompare(a));el("screen").innerHTML='<div class="controls"><input id="month" type="month" value="'+month+'"><small>'+ds.length+' ημέρες</small></div>'+ds.map(([d,x])=>'<details class="panel history-card"><summary><strong>'+esc(label(d))+'</strong><small>▾</small></summary>'+[...x.routes.map(r=>[r,CATS]),[JR,jobs(d)]].map(([r,cs])=>'<h3>'+ (r===JR?"Λοιπές εργασίες":"Δρομολόγιο "+esc(r))+'</h3>'+cs.map(([k,t])=>'<div class="history-line"><strong>'+t+'</strong><span>'+(ids(k,r,d).length?ids(k,r,d).map(id=>esc(name(id))).join(" · "):skip(k,r,d)?"Δεν χρειάστηκε":x.inactiveRoutes?.includes(r)?"Εκτός προγράμματος":"Εκκρεμές")+'</span></div>').join("")).join("")+'<button data-open="'+d+'">Άνοιγμα ημέρας</button></details>').join("")+(!ds.length?'<p class="empty">Δεν υπάρχουν καταχωρίσεις.</p>':'')}
 function renderStats(){const cs=group==="pick"?CATS:JOBS,ds=selectedDays(),sum=s=>cs.reduce((n,[k])=>n+s.counts[k],0),rows=totals(ds).sort((a,b)=>sum(b)-sum(a)||a.name.localeCompare(b.name,"el"));el("screen").innerHTML=daybar()+'<div class="filters">'+[["day","Ημέρα"],["week","Εβδομ."],["month","Μήνας"],["year","Έτος"],["all","Όλα"]].map(([v,t])=>'<button data-period="'+v+'" class="'+(v===period?"active":"")+'">'+t+'</button>').join("")+'</div><div class="filters"><button data-group="pick" class="'+(group==="pick"?"active":"")+'">Picking</button><button data-group="jobs" class="'+(group==="jobs"?"active":"")+'">Λοιπές εργασίες</button></div><small>'+Object.keys(ds).length+' ημέρες με καταγραφές</small><div class="panel scroll"><table class="table"><thead><tr><th>Προσωπικό</th>'+cs.map(([k,t])=>'<th>'+({freezer:"ΚΤΨ",other:"Άλλοι",chill:"Συντ.",orders:"Παρ/λίες",receiving:"Παραλ.",putaway:"Τακτ."}[k]||t)+'</th>').join("")+'<th>Σύνολο</th></tr></thead><tbody>'+rows.map(s=>'<tr><td>'+esc(s.name)+'</td>'+cs.map(([k])=>'<td>'+s.counts[k]+'</td>').join("")+'<td>'+sum(s)+'</td></tr>').join("")+'</tbody></table></div><p class="muted">Κάθε συμμετοχή μετρά μία φορά, ακόμη και σε ημιτελή ημέρα.</p><button class="wide" data-act="export">Εξαγωγή CSV περιόδου</button>'}
 function renderSettings(){const rows=weeklyAt(athensDay())[planDay]||[],active=rows.filter(x=>x.enabled).length;
-el("screen").innerHTML='<div class="pick-head"><strong>Ρυθμίσεις</strong><button data-tab="picking">Επιστροφή</button></div><section class="panel"><div class="pick-head"><h2>Εβδομαδιαία δρομολόγια</h2><small>'+active+' ενεργά</small></div><div class="weekly-days">'+DAYS.map((d,i)=>'<button data-weekday="'+(i+1)+'" class="'+(planDay===i+1?"active":"")+'">'+d.slice(0,3)+'</button>').join("")+'</div><p class="muted">'+DAYS[planDay-1]+' · Τα τικ ισχύουν κάθε εβδομάδα μέχρι να τα αλλάξεις.</p><div class="weekly-list">'+rows.map(x=>'<label class="weekly-route"><input type="checkbox" data-week-route="'+esc(x.name)+'" '+(x.enabled?"checked":"")+'><span>'+esc(x.name)+'</span><small>'+(x.enabled?"Ενεργό":"Ανενεργό")+'</small></label>').join("")+'</div><div class="weekly-add"><input id="newRoute" placeholder="Νέο δρομολόγιο" maxlength="80"><button data-act="add-route" class="active">+ Προσθήκη</button></div><small>Αυτόματη αποθήκευση. Οι αλλαγές ισχύουν από σήμερα και δεν αλλάζουν παλιές καταχωρίσεις.</small></section><details class="panel section"><summary>Έκτακτο πρόγραμμα · '+esc(label(date))+'</summary><p class="muted">Μόνο για την επιλεγμένη ημερομηνία. Δεν αλλάζει το εβδομαδιαίο πρόγραμμα.</p><textarea id="todayRoutes">'+esc(routes().join("\n"))+'</textarea><button class="wide" data-act="day-routes">Αποθήκευση ημέρας</button></details><details class="panel section" '+(data.staff.some(s=>s.active)?"":"open")+'><summary>Προσωπικό</summary><div class="roster-summary"><span><b>'+data.staff.filter(s=>s.active&&s.role==="driver").length+'</b> Οδηγοί</span><span><b>'+data.staff.filter(s=>s.active&&s.role==="warehouse").length+'</b> Αποθηκάριοι</span></div><button data-act="sync-staff" class="wide active" '+(staffSyncBusy?"disabled":"")+'>'+(staffSyncBusy?"Φόρτωση…":data.staffLinked?"Ανανέωση μητρώου":"Σύνδεση κοινού προσωπικού")+'</button><p class="muted">Το κοινό μητρώο ενημερώνεται από το Προσωπικό. Οι παλιές καταχωρίσεις διατηρούνται.</p><a href="https://seemsfunny21.github.io/staff/" target="_blank" rel="noopener">Άνοιγμα Προσωπικού</a></details><section class="panel section"><h2>Αντίγραφο ασφαλείας</h2><p class="muted">Πλήρες τοπικό αντίγραφο προσωπικού, δρομολογίων, ιστορικού και ρυθμίσεων. Φύλαξέ το ιδιωτικά.</p><button class="wide active" data-act="backup-json">Λήψη πλήρους backup (JSON)</button></section><p class="notice">Οι καταχωρίσεις picking αποθηκεύονται τοπικά. Το προσωπικό και οι άδειες ενημερώνονται από την κοινή βάση.</p>'}
+el("screen").innerHTML='<div class="pick-head"><strong>Ρυθμίσεις</strong><button data-tab="picking">Επιστροφή</button></div><section class="panel"><div class="pick-head"><h2>Εβδομαδιαία δρομολόγια</h2><small>'+active+' ενεργά</small></div><div class="weekly-days">'+DAYS.map((d,i)=>'<button data-weekday="'+(i+1)+'" class="'+(planDay===i+1?"active":"")+'">'+d.slice(0,3)+'</button>').join("")+'</div><p class="muted">'+DAYS[planDay-1]+' · Τα τικ ισχύουν κάθε εβδομάδα μέχρι να τα αλλάξεις.</p><div class="weekly-list">'+rows.map(x=>'<label class="weekly-route"><input type="checkbox" data-week-route="'+esc(x.name)+'" '+(x.enabled?"checked":"")+'><span>'+esc(x.name)+'</span><small>'+(x.enabled?"Ενεργό":"Ανενεργό")+'</small></label>').join("")+'</div><div class="weekly-add"><input id="newRoute" placeholder="Νέο δρομολόγιο" maxlength="80"><button data-act="add-route" class="active">+ Προσθήκη</button></div><small>Αυτόματη αποθήκευση. Οι αλλαγές ισχύουν από σήμερα και δεν αλλάζουν παλιές καταχωρίσεις.</small></section><details class="panel section"><summary>Έκτακτο πρόγραμμα · '+esc(label(date))+'</summary><p class="muted">Μόνο για την επιλεγμένη ημερομηνία. Δεν αλλάζει το εβδομαδιαίο πρόγραμμα.</p><textarea id="todayRoutes">'+esc(routes().join("\n"))+'</textarea><button class="wide" data-act="day-routes">Αποθήκευση ημέρας</button></details><details class="panel section" '+(data.staff.some(s=>s.active)?"":"open")+'><summary>Προσωπικό</summary><div class="roster-summary"><span><b>'+data.staff.filter(s=>s.active&&s.role==="driver").length+'</b> Οδηγοί</span><span><b>'+data.staff.filter(s=>s.active&&s.role==="warehouse").length+'</b> Αποθηκάριοι</span></div><button data-act="sync-staff" class="wide active" '+(staffSyncBusy?"disabled":"")+'>'+(staffSyncBusy?"Φόρτωση…":data.staffLinked?"Ανανέωση μητρώου":"Σύνδεση κοινού προσωπικού")+'</button><p class="muted">Το κοινό μητρώο ενημερώνεται από το Προσωπικό. Οι παλιές καταχωρίσεις διατηρούνται.</p><a href="https://seemsfunny21.github.io/staff/" target="_blank" rel="noopener">Άνοιγμα Προσωπικού</a></details><section class="panel section"><h2>Αντίγραφο ασφαλείας</h2><p class="muted">Πλήρες τοπικό αντίγραφο προσωπικού, δρομολογίων, ιστορικού και ρυθμίσεων. Φύλαξέ το ιδιωτικά.</p><button class="wide active" data-act="backup-json">Λήψη πλήρους backup (JSON)</button></section><p class="notice">Το picking συγχρονίζεται μετά την αρχική μεταφορά από τον Admin. Οι μη συγχρονισμένες καταχωρίσεις παραμένουν τοπικά.</p>'}
 function render(){if(tab==="settings"&&!settingsUnlocked)tab="pin";document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));({picking:renderPicking,history:renderHistory,stats:renderStats,settings:renderSettings,pin:renderPin})[tab]()}
 function fullBackup(){return JSON.stringify({format:"apothiki-local-backup",version:1,exportedAt:new Date().toISOString(),data:JSON.parse(JSON.stringify(data))},null,2)}
 function downloadFullBackup(){
@@ -238,7 +310,7 @@ function downloadFullBackup(){
 }
 function exportCsv(){const lines=[["Ημερομηνία","Δρομολόγιο","Κατηγορία","Εργαζόμενος"]];for(const [d,x] of Object.entries(selectedDays()).sort())for(const [k,rs] of Object.entries(x.entries||{}))for(const [r,ps] of Object.entries(rs))for(const id of ps)lines.push([d,r===JR?"":r,title(k),name(id)]);const csv=lines.map(r=>r.map(s=>'"'+String(s).replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"').join(";")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="apothiki-"+date+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const x=b.dataset;if(x.tab){if(x.tab==="settings"){openSettings();return}settingsUnlocked=false;tab=x.tab;draft=null;render();return}if(x.open){date=x.open;tab="picking";showDone=true;deferred.clear();draft=null;render();return}if(x.weekday){planDay=Number(x.weekday);render();return}if(x.period){period=x.period;render();return}if(x.group){group=x.group;render();return}if(x.cat){startQuestion({k:x.cat,r:x.route});render();return}if(x.person&&draft){const id=x.person;if(!draft.ids.includes(id)&&!canSelect(id)){notify("Ο εργαζόμενος δεν είναι διαθέσιμος την ημέρα αυτή.");return}draft.ids=draft.ids.includes(id)?draft.ids.filter(v=>v!==id):draft.ids.length<max(draft.k)?[...draft.ids,id]:draft.ids;query="";renderPicker();return}
-if(["add-route","day-routes","staff","backup-json"].includes(x.act)&&!(tab==="settings"&&settingsUnlocked))return;switch(x.act){case"cancel-pin":settingsUnlocked=false;tab=pinReturn==="pin"?"picking":pinReturn;render();break;case"sync-staff":void syncStaff();break;case"prev":case"next":date=move(date,x.act==="prev"?-1:1);deferred.clear();draft=null;render();break;case"date-toggle":{const field=document.querySelector(".wiz-date-field");if(field)field.hidden=!field.hidden;break}case"done":showDone=!showDone;render();break;case"cancel":draft=null;render();break;case"later":if(draft){deferred.add(qkey(draft.k,draft.r));draft=null;render()}break;case"resume":deferred.clear();draft=null;render();break;
+if(["add-route","day-routes","staff","backup-json"].includes(x.act)&&!(tab==="settings"&&settingsUnlocked))return;switch(x.act){case"cancel-pin":settingsUnlocked=false;tab=pinReturn==="pin"?"picking":pinReturn;render();break;case"sync-staff":void syncStaff();break;case"cloud-refresh":void refreshCloud("manual");break;case"cloud-init":void refreshCloud("init");break;case"cloud-adopt":void refreshCloud("adopt");break;case"cloud-backup":downloadFullBackup();break;case"prev":case"next":date=move(date,x.act==="prev"?-1:1);deferred.clear();draft=null;render();break;case"date-toggle":{const field=document.querySelector(".wiz-date-field");if(field)field.hidden=!field.hidden;break}case"done":showDone=!showDone;render();break;case"cancel":draft=null;render();break;case"later":if(draft){deferred.add(qkey(draft.k,draft.r));draft=null;render()}break;case"resume":deferred.clear();draft=null;render();break;
 case"commit":case"skip":case"undo":if(draft){const {k,r,ids:ps}=draft;if(x.act==="commit"&&(ps.length<min(k)||ps.length>max(k)))break;if(x.act==="commit"&&ps.some(id=>!canSelect(id)&&!ids(k,r).includes(id))){notify("Ο εργαζόμενος έχει άδεια ή δεν είναι ενεργός.");break;}if(x.act==="skip"&&ids(k,r).length&&!confirm("Να ακυρωθεί η υπάρχουσα καταχώριση;"))break;if(save(()=>{const a=makeDay();a.entries[k]??={};a.skipped[k]??={};delete a.entries[k][r];delete a.skipped[k][r];if(x.act==="commit")a.entries[k][r]=ps.slice();if(x.act==="skip")a.skipped[k][r]=true})){deferred.delete(qkey(k,r));draft=null;showDone=false;if(x.act==="undo")startQuestion({k,r});render();notify("Αποθηκεύτηκε.")}}break;
 case"add-route":if(addWeekly(el("newRoute").value)){draft=null;render();notify("Προστέθηκε και ενεργοποιήθηκε το δρομολόγιο.")}break;
 case"day-routes":{const next=safe(el("todayRoutes").value.split("\n")),used=CATS.flatMap(([k])=>Object.keys(rec()?.entries?.[k]||{}).concat(Object.keys(rec()?.skipped?.[k]||{})));if(used.some(r=>!next.includes(r))){notify("Δεν αφαιρείται δρομολόγιο με ιστορικό. Χρησιμοποίησε «Δεν χρειάστηκε».");break}if(save(()=>{const a=makeDay();a.routes=next;a.manualRoutes=true;a.inactiveRoutes=[]})){render();notify("Αποθηκεύτηκε η ημέρα.")}break}
@@ -247,5 +319,5 @@ document.addEventListener("change",e=>{const {id,value}=e.target;if(id==="date"&
 document.addEventListener("submit",e=>{if(e.target.id==="pinForm"){e.preventDefault();void submitPin(el("settingsPin").value)}});
 document.addEventListener("input",e=>{if(e.target.id==="settingsPin"){e.target.value=e.target.value.replace(/[^0-9]/g,"").slice(0,4);el("pinError").textContent=""}if(e.target.id==="search"){query=e.target.value;renderNames()}});
 if(typeof window!=="undefined"&&window.self!==window.top)document.documentElement.classList.add("embedded");
-render();void syncStaff({quiet:true});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void syncStaff({quiet:true})});setInterval(()=>{if(document.visibilityState==="visible"&&getWorkToken())void syncStaff({quiet:true})},120000);
+render();cloudBadge(cloudMessage,cloudMode);void syncStaff({quiet:true});document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")void syncStaff({quiet:true})});setInterval(()=>{if(document.visibilityState==="visible"&&getWorkToken())void syncStaff({quiet:true})},120000);
 </script></body></html>
