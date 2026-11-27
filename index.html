@@ -98,6 +98,45 @@ main{max-width:680px;padding:10px 10px 20px}.tabs{margin-bottom:6px}.tabs button
 .table td:first-child .staff-identity-name{white-space:normal;overflow-wrap:normal}
 .table td:first-child .staff-identity .staff-avatar{width:23px;height:23px;flex-basis:23px}
 @media(min-width:650px){.staff-identity .staff-avatar{width:30px;height:30px;flex-basis:30px}.table td:first-child .staff-identity .staff-avatar{width:27px;height:27px;flex-basis:27px}}
+
+/* Comfortable compact layout: touch targets and aligned employee identities. */
+.tabs button{min-height:40px}
+.wiz-top{gap:5px;margin:6px 0}
+.wiz-top button{min-height:39px}
+.wiz-card{padding:12px 12px}
+.wiz-card .names{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:7px 0}
+.wiz-card .names button{min-height:48px;padding:5px 4px;gap:4px;font-size:clamp(10.5px,3vw,13px);line-height:1.15}
+.wiz-card .names .staff-avatar{width:29px;height:29px;flex-basis:29px}
+.wiz-card .names .staff-label{overflow-wrap:anywhere;hyphens:none}
+.search-wrap input{min-height:42px}
+.wiz-next{min-height:47px;margin:5px 0}
+.wiz-actions button{min-height:40px;font-size:13px}
+.wiz-bottom button{min-height:40px}
+.chosen button{min-height:34px}
+.done-row{padding:6px 0;align-items:center}
+.done-row button{min-height:36px;font-size:12px;padding:5px 9px}
+.history-card{padding:10px}
+.history-card summary{min-height:42px;padding:6px 2px}
+.history-card h3{margin:14px 0 7px;font-size:16px}
+.history-line{grid-template-columns:86px minmax(0,1fr);align-items:center;gap:7px;min-height:36px;padding:5px 2px;font-size:12px}
+.history-line .staff-identities{justify-content:flex-start;gap:5px 9px}
+.history-line .staff-identity{font-size:12px;gap:5px}
+.staff-identity .staff-avatar{width:27px;height:27px;flex-basis:27px}
+.history-card>button{min-height:40px;width:100%;margin-top:7px}
+.controls input[type=month]{max-width:100%;min-width:155px;width:auto;min-height:39px;font-size:13px}
+.filters{gap:5px;margin:7px 0}
+.filters button{min-height:37px;padding:7px 3px}
+.daybar button{height:42px}
+.table{font-size:13px}
+.table th,.table td{padding:6px 3px;vertical-align:middle}
+.table th:first-child,.table td:first-child{min-width:116px}
+.table td:first-child .staff-identity .staff-avatar{width:25px;height:25px;flex-basis:25px}
+.table td:first-child .staff-identity{gap:5px;max-width:100%}
+.table td:first-child .staff-identity-name{font-size:12px;line-height:1.15}
+.weekly-route{min-height:42px}
+.weekly-days button,.weekly-add button{min-height:38px}
+@media(min-width:650px){.wiz-card{padding:16px}.wiz-card .names{gap:7px}.wiz-card .names button{min-height:52px;padding:6px 8px;gap:7px;font-size:14px}.wiz-card .names .staff-avatar{width:33px;height:33px;flex-basis:33px}.history-line{grid-template-columns:120px minmax(0,1fr)}.staff-identity .staff-avatar{width:30px;height:30px;flex-basis:30px}.table td:first-child .staff-identity .staff-avatar{width:29px;height:29px;flex-basis:29px}.table td:first-child .staff-identity-name{font-size:13px}}
+@media(max-width:350px){.wiz-card{padding:9px}.wiz-card .names{gap:4px}.wiz-card .names button{padding:4px 3px;gap:3px;font-size:10.5px;min-height:46px}.wiz-card .names .staff-avatar{width:23px;height:23px;flex-basis:23px}.history-line{grid-template-columns:76px minmax(0,1fr);gap:5px}.table td:first-child,.table th:first-child{min-width:106px}.filters button{font-size:11px}}
 </style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Picking</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
