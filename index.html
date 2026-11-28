@@ -153,7 +153,44 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .wiz-card .names .staff-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 @media(min-width:650px){.wiz-card .names{grid-auto-rows:52px}.wiz-card .names button{height:52px;min-height:52px;max-height:52px}}
 @media(max-width:350px){.wiz-card .names{grid-auto-rows:46px}.wiz-card .names button{height:46px;min-height:46px;max-height:46px}}
-</style></head><body><main>
+</style><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg" type="image/svg+xml"><style id="app-share-install-style">
+ .app-share-install{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;width:100%;margin:8px 0 2px;box-sizing:border-box}
+ .app-share-install button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:8px 5px;border:1px solid #3998ff88;border-radius:10px;background:transparent;color:inherit;font:600 12px system-ui,sans-serif;cursor:pointer;line-height:1.3}
+ .app-share-install button:hover{background:#3998ff22}
+ .app-share-install button:focus-visible{outline:2px solid #3998ff;outline-offset:2px}
+ .app-share-install button:disabled{opacity:.55;cursor:default}
+ .app-share-install svg{width:17px;height:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ .app-share-install-note{grid-column:1/-1;font:12px/1.5 system-ui,sans-serif;text-align:center;overflow-wrap:anywhere;opacity:.85}
+ .app-share-install-note:empty{display:none}
+ .app-share-install-note a{color:inherit;text-decoration:underline}
+ .app-share-install-note input{width:100%;box-sizing:border-box;font:12px system-ui,sans-serif;margin:4px 0}
+ </style><script id="app-share-install-script">
+ (function(){
+ "use strict";
+ const NAME="Αποθήκη",URL_="https://seemsfunny21.github.io/Apothiki/",ANCHOR="#warehousePushPanel .wiz-actions";
+ let installEvent=null;
+ const standalone=()=>window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+ const frame=()=>window.self!==window.top;
+ function refresh(){document.querySelectorAll(".app-share-install [data-app-action='install']").forEach(b=>{b.disabled=standalone();b.querySelector("span").textContent=standalone()?"Εγκατεστημένη":"Εγκατάσταση";});}
+ window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvent=e;refresh()});
+ window.addEventListener("appinstalled",()=>{installEvent=null;refresh();document.querySelectorAll(".app-share-install-note").forEach(n=>n.textContent="✓ Η εφαρμογή εγκαταστάθηκε.")});
+ function makeLink(note,label){const a=document.createElement("a");a.href=URL_;a.target="_blank";a.rel="noopener noreferrer";a.textContent=label;note.append(a);}
+ function copyFallback(note){note.textContent="Αντίγραψε τον σύνδεσμο και στείλ’ τον μέσω Messenger, Instagram ή Viber.";const field=document.createElement("input");field.readOnly=true;field.value=URL_;field.setAttribute("aria-label","Σύνδεσμος εφαρμογής");note.append(field);field.focus();field.select();}
+ async function share(note){note.textContent="";const data={title:NAME,text:"Δες την εφαρμογή "+NAME+"!",url:URL_};if(typeof navigator.share==="function"){try{await navigator.share(data);return}catch(e){if(e.name==="AbortError")return;}}if(navigator.clipboard&&navigator.clipboard.writeText){try{await navigator.clipboard.writeText(URL_);note.textContent="✓ Ο σύνδεσμος αντιγράφηκε. Επικόλλησέ τον στο Messenger, Instagram ή Viber.";return}catch(e){}}copyFallback(note);}
+ async function install(note){note.textContent="";if(standalone()){note.textContent="Η εφαρμογή είναι ήδη εγκατεστημένη σε αυτή την προβολή.";return;}if(frame()){note.textContent="Άνοιξε την εφαρμογή ξεχωριστά για εγκατάσταση: ";makeLink(note,"Άνοιγμα εφαρμογής");window.open(URL_,"_blank","noopener,noreferrer");return;}if(installEvent){const e=installEvent;installEvent=null;try{await e.prompt();const choice=await e.userChoice;if(choice.outcome==="accepted")note.textContent="✓ Επιλέχθηκε εγκατάσταση.";else note.textContent="Η εγκατάσταση ακυρώθηκε.";refresh();return}catch(err){}}if(/iPad|iPhone|iPod/i.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)){note.textContent="Στο Safari πάτησε Κοινοποίηση → Προσθήκη στην οθόνη αφετηρίας.";}else{note.textContent="Στον Chrome άνοιξε το μενού ⋮ → Εγκατάσταση εφαρμογής ή Προσθήκη στην αρχική οθόνη. Αν δεν υπάρχει επιλογή, άνοιξε την εφαρμογή σε υποστηριζόμενο browser.";}}
+ function mount(){const anchor=document.querySelector(ANCHOR);if(!anchor)return;const parent=anchor.classList.contains("push-card")?anchor:anchor.parentElement;if(!parent||parent.querySelector(".app-share-install"))return;
+ const box=document.createElement("div");box.className="app-share-install";
+ box.innerHTML='<button type="button" data-app-action="share"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4M8.6 13.5l6.8 4"/></svg><span>Αποστολή σε φίλο</span></button><button type="button" data-app-action="install"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 6v9m-4-4 4 4 4-4M10 19h4"/></svg><span>Εγκατάσταση</span></button><div class="app-share-install-note" role="status" aria-live="polite"></div>';
+ const note=box.querySelector(".app-share-install-note");
+ box.querySelector("[data-app-action='share']").addEventListener("click",()=>void share(note));
+ box.querySelector("[data-app-action='install']").addEventListener("click",()=>void install(note));
+ if(parent===anchor)anchor.append(box);else anchor.after(box);
+ refresh();}
+ function start(){mount();new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});}
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});else start();
+ if("serviceWorker" in navigator&&window.isSecureContext)navigator.serviceWorker.register("./sw.js",{scope:"./",updateViaCache:"none"}).catch(e=>console.warn("Warehouse service worker",e.message));
+ })();
+ </script></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Picking</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
 <div id="cloudBar" class="panel section" style="padding:7px"></div><div id="screen"></div><div id="status" role="status" class="status"></div>
