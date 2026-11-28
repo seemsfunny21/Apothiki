@@ -1,0 +1,19 @@
+{
+  "name": "Αποθήκη",
+  "short_name": "Αποθήκη",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "lang": "el",
+  "theme_color": "#071426",
+  "background_color": "#101b2c",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
