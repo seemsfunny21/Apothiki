@@ -214,6 +214,16 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .warehouse-settings-view #wPushStatus{display:block;margin:6px 0}
 .warehouse-settings-view .app-share-install{margin:8px 0}
 .warehouse-settings-view .notice{margin:0;font-size:12px;line-height:1.5}
+</style><style id="daily-posts-compact">
+.daily-posts{margin:8px 0;padding:8px;border:1px solid #40668b;border-radius:12px;background:#142b45}
+.daily-posts-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px}
+.daily-posts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));gap:5px}
+.daily-posts-grid .daily-post{display:grid;align-content:center;justify-items:center;gap:3px;padding:6px 4px;min-height:44px;font-size:12px;line-height:1.2}
+.daily-posts-grid .daily-post small{font-size:10px;line-height:1.2}
+.daily-posts-grid .daily-post.post-done{border-color:#42977e}
+.daily-posts-grid .daily-post:disabled{opacity:.82}
+.daily-posts-grid .daily-post.active{border-color:#8ec8ff;box-shadow:0 0 10px #3998ff44}
+.daily-posts-off{display:grid;gap:4px;padding:9px 10px;margin:8px 0;border:1px solid #334964;border-radius:10px;font-size:12px;line-height:1.4}
 </style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Μάζεμα</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
@@ -399,6 +409,7 @@ function questions(){const posts=jobs(date).map(([k])=>({k,r:JR}));return posts.
 const answered=q=>ids(q.k,q.r).length>0||skip(q.k,q.r);
 function nextQuestion(){const left=questions().filter(q=>!answered(q));return left.find(q=>!deferred.has(qkey(q.k,q.r)))||null}
 function startQuestion(q){draft={k:q.k,r:q.r,ids:[...ids(q.k,q.r)]};query=""}
+function dailyPostsMarkup(){const active=jobs(date);if(!active.length)return '<div class="daily-posts-off"><strong>Πόστα ημέρας</strong><small>Δεν υπάρχουν προγραμματισμένες Παραγγελίες, Creta Farm ή άλλα πόστα το Σαββατοκύριακο. Επίλεξε εργάσιμη ημέρα από την ημερομηνία.</small></div>';return '<section class="daily-posts" aria-label="Πόστα ημέρας"><div class="daily-posts-head"><strong>Πόστα ημέρας</strong><small>'+active.filter(([k])=>answered({k,r:JR})).length+'/'+active.length+'</small></div><div class="daily-posts-grid">'+active.map(([k,t,icon])=>{const ps=ids(k,JR),done=answered({k,r:JR}),selected=draft?.k===k&&draft.r===JR,locked=done&&data.cloudRevision&&!cloudAdmin;return '<button type="button" class="daily-post '+(selected?"active ":"")+(done?"post-done":"")+'" data-cat="'+esc(k)+'" data-route="'+JR+'" aria-pressed="'+selected+'" '+(locked?"disabled":"")+'><span>'+icon+' '+esc(t)+'</span><small>'+(skip(k,JR)?"Δεν χρειάστηκε":done?"✓ "+ps.length+"/"+max(k):"Εκκρεμεί · "+(min(k)===max(k)?max(k):"1–"+max(k)))+'</small></button>'}).join("")+'</div></section>'}
 function renderPicking(){
 const qs=questions(),done=qs.filter(answered),picks=qs.filter(q=>q.r!==JR),n=picks.filter(answered).length,t=picks.length;
 if(!draft){const q=nextQuestion();if(q)startQuestion(q)}
@@ -409,7 +420,7 @@ if(draft){const q=draft,cat=ALL.find(c=>c[0]===q.k),isJob=q.r===JR,question=isJo
 card='<section class="panel wiz-card" style="--cat:'+(cat?.[3]||"#82e7b9")+'"><div class="wiz-meta"><span>'+ (isJob?"Λοιπές εργασίες":"Δρομολόγιο "+esc(q.r))+'</span><small>'+ (editing?"Διόρθωση":isJob?"Λοιπή εργασία":"Χώρος "+(CATS.findIndex(c=>c[0]===q.k)+1)+"/4")+'</small></div><h2>'+esc(question)+'</h2><div class="inline" id="inline"></div></section>';
 }else if(qs.some(q=>!answered(q))){card='<section class="panel wiz-card"><h2>Απομένουν '+(qs.length-done.length)+' ερωτήσεις</h2><button class="wide active" data-act="resume">Συνέχεια εκκρεμοτήτων</button></section>'}
 else{card='<section class="panel wiz-card complete">'+(qs.length?"✓ Όλες οι ερωτήσεις απαντήθηκαν.":"Δεν υπάρχουν προγραμματισμένες εργασίες.")+'</section>'}
-el("screen").innerHTML=head+'<div class="progress" role="progressbar" aria-label="Πρόοδος ημέρας" aria-valuenow="'+done.length+'" aria-valuemax="'+Math.max(1,qs.length)+'"><span style="width:'+(qs.length?done.length/qs.length*100:0)+'%"></span></div>'+card+
+el("screen").innerHTML=head+'<div class="progress" role="progressbar" aria-label="Πρόοδος ημέρας" aria-valuenow="'+done.length+'" aria-valuemax="'+Math.max(1,qs.length)+'"><span style="width:'+(qs.length?done.length/qs.length*100:0)+'%"></span></div>'+dailyPostsMarkup()+card+
 (!data.staff.some(s=>s.active)?'<button data-tab="settings" class="wide wiz-add">Ρυθμίσεις προσωπικού</button>':'')+
 '<div class="wiz-bottom"><button class="wide" data-act="done">'+(showDone?"Απόκρυψη":"Ιστορικό ημέρας")+' ('+done.length+')</button></div>'+(showDone?'<div class="panel section">'+done.map(q=>'<div class="done-row"><span>'+ (q.r===JR?"":esc(q.r)+" · ")+title(q.k)+'<br><small>'+(skip(q.k,q.r)?"Δεν χρειάστηκε":staffIdentities(ids(q.k,q.r)))+'</small></span><button data-cat="'+q.k+'" data-route="'+esc(q.r)+'">Διόρθωση</button></div>').join("")+'</div>':"");
 if(draft)renderPicker()}
