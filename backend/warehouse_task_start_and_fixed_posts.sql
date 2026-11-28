@@ -61,45 +61,7 @@ begin
     for r in select * from jsonb_each(k.value) loop
      if old.snapshot->'days'->d.key->'taskStartedAt'->k.key->r.key is not distinct from r.value then continue;end if;
      if not ((k.key in ('freezer','other','chill','dry') and coalesce((d.value->'routes') ? r.key,false)) or (k.key in ('orders','receiving','putaway','ioniki','creta') and r.key='@job') or (k.key='putaway' and left(r.key,5)='@put:' and length(r.key) between 6 and 85)) then raise exception 'Άγνωστη εργασία.';end if;
-     if jsonb_typeof(r.value) is distinct from 'string' or (r.value#>>'{}') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z against live roster and leave data.
- -- The explicit initial admin import preserves historical records verbatim.
- if old.revision is not null then
-  for d in select * from jsonb_each(p_snapshot->'days') loop
-   if d.key !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'Μη έγκυρη ημερομηνία.';end if;
-   for k in select * from jsonb_each(coalesce(d.value->'entries','{}'::jsonb)) loop
-    for r in select * from jsonb_each(k.value) loop
-     prior:=old.snapshot->'days'->d.key->'entries'->k.key->r.key;
-     if prior is not distinct from r.value then continue;end if;
-     if old.snapshot->'days'->d.key->'skipped'->k.key->r.key='true'::jsonb and p_admin is not true then raise exception 'Μόνο ο Admin διορθώνει καταχωρίσεις.';end if;
-     if jsonb_typeof(r.value) is distinct from 'array' or jsonb_array_length(r.value) not between 1 and 2 or (select count(distinct value) from jsonb_array_elements_text(r.value))<>jsonb_array_length(r.value) then raise exception 'Μη έγκυρη επιλογή προσωπικού.';end if;
-     if k.key='creta' and r.key='@job' then
-      if extract(isodow from d.key::date) not between 1 and 4 or jsonb_array_length(r.value) <> case when extract(isodow from d.key::date) in (2,3) then 2 else 1 end then raise exception 'Μη έγκυρος αριθμός ατόμων Creta Farm.';end if;
-     end if;
-     if k.key in ('receiving','creta') and r.key='@job' and d.key=(now() at time zone 'Europe/Athens')::date::text then
-      fixed_name:=case when k.key='receiving' then 'θωμασ' else 'νικοσ' end;
-      select count(*),min(s.id::text)::uuid into fixed_count,fixed_id from public.douleia_staff s join staff_registry.people p on p.staff_id=s.id
-       where s.active and p.role in ('driver','warehouse') and translate(lower(split_part(btrim(s.name),' ',1)),'άέήίόύώςϊϋΐΰ','αεηιουωσιυιυ')=fixed_name
-       and not exists(select 1 from public.douleia_leaves l left join staff_registry.staff_aliases a on a.alias_staff_id=l.staff_id where coalesce(a.staff_id,l.staff_id)=s.id and d.key::date between l.start_date and l.end_date);
-      if fixed_count=1 and not (r.value ? fixed_id::text) then raise exception 'Το σταθερό πόστο πρέπει να περιλαμβάνει τον διαθέσιμο εργαζόμενο.';end if;
-     end if;
-     for person in select jsonb_array_elements_text(r.value) loop
-      if prior is not null and prior ? person then continue;end if;
-      if person !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' then raise exception 'Ο εργαζόμενος δεν είναι συνδεδεμένος στο μητρώο.';end if;
-      person_uuid:=person::uuid;
-      if not exists(select 1 from staff_registry.people p join public.douleia_staff s on s.id=p.staff_id where p.staff_id=person_uuid and p.role in ('driver','warehouse') and s.active) then raise exception 'Μη διαθέσιμος εργαζόμενος.';end if;
-      if exists(select 1 from public.douleia_leaves l left join staff_registry.staff_aliases a on a.alias_staff_id=l.staff_id where coalesce(a.staff_id,l.staff_id)=person_uuid and d.key::date between l.start_date and l.end_date) then raise exception 'Ο εργαζόμενος έχει άδεια.';end if;
-     end loop;
-    end loop;
-   end loop;
-  end loop;
- end if;
- if old.snapshot is not distinct from p_snapshot then return jsonb_build_object('ok',true,'revision',old.revision);end if;
- next_revision:=coalesce(old.revision,0)+1;
- insert into warehouse_private.workspace(id,revision,snapshot) values(1,next_revision,p_snapshot)
- on conflict(id) do update set previous_snapshot=warehouse_private.workspace.snapshot,snapshot=excluded.snapshot,revision=excluded.revision,updated_at=now();
- return jsonb_build_object('ok',true,'revision',next_revision);
-end $function$
- then raise exception 'Μη έγκυρη ώρα πόστου.';end if;
+     if jsonb_typeof(r.value) is distinct from 'string' or (r.value#>>'{}') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z$' then raise exception 'Μη έγκυρη ώρα πόστου.';end if;
      if (((r.value#>>'{}')::timestamptz at time zone 'Europe/Athens')::date)::text <> d.key or ((r.value#>>'{}')::timestamptz > now()+interval '5 minutes') then raise exception 'Η ώρα πόστου πρέπει να ανήκει στην ημέρα εργασίας.';end if;
     end loop;
    end loop;
