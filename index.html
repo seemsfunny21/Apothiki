@@ -153,6 +153,7 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .wiz-card .names .staff-label{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 @media(min-width:650px){.wiz-card .names{grid-auto-rows:52px}.wiz-card .names button{height:52px;min-height:52px;max-height:52px}}
 @media(max-width:350px){.wiz-card .names{grid-auto-rows:46px}.wiz-card .names button{height:46px;min-height:46px;max-height:46px}}
+.batch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0}.batch-grid .route{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px}.batch-group{border:1px solid #4777a3;border-radius:10px;padding:8px;margin:8px 0}.batch-grid .selected{outline:2px solid #5aafff}.batch-group .done-row{gap:8px}
 </style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Picking</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
@@ -240,7 +241,7 @@ let cloudBusy=false,cloudAdmin=false,cloudRemote=null,cloudTimer=null,cloudMessa
 const clone=v=>JSON.parse(JSON.stringify(v));
 function stable(v){if(v===null||typeof v!=="object")return JSON.stringify(v);if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";return "{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}"}
 function cloudSnapshot(){
- const days=clone(data.days),people=Object.create(null),byId=new Map(data.staff.map(s=>[s.id,s]));
+ const days=clone(data.days),people=Object.create(null),byId=new Map(data.staff.map(s=>[s.id,s]));for(const d of Object.values(days))for(const g of d.pickGroups||[])for(const [k,ps] of Object.entries(g.teams))g.teams[k]=ps.map(id=>{const p=byId.get(id),key=p?.sourceId||id;people[key]=p?.name||"Παλαιά εγγραφή";return key});
  for(const d of Object.values(days)){d.skipped??={};for(const rs of Object.values(d.entries||{}))for(const [r,ps] of Object.entries(rs)){rs[r]=ps.map(id=>{const s=byId.get(id),key=s?.sourceId||id;people[key]=s?.name||"Παλαιά εγγραφή";return key})}}
  return {version:1,days,people,plans:clone(data.plans),weeklyHistory:clone(data.weeklyHistory||[]),season:data.season};
 }
@@ -263,12 +264,12 @@ function applyCloud(s,revision,{backup=false}={}){
   const byId=new Map(data.staff.map(p=>[p.id,p]));
   const idMap=new Map();
   for(const [key,n] of Object.entries(s.people)){let p=bySource.get(key)||byId.get(key);if(!p){p={id:key,name:n,role:"warehouse",active:false};data.staff.push(p);byId.set(key,p)}idMap.set(key,p.id)}
-  const days=clone(s.days);
+  const days=clone(s.days);for(const d of Object.values(days))for(const g of d.pickGroups||[])for(const [k,ps] of Object.entries(g.teams))g.teams[k]=ps.map(id=>idMap.get(id)||bySource.get(id)?.id||id);
   for(const d of Object.values(days))for(const rs of Object.values(d.entries||{}))for(const [r,ps] of Object.entries(rs))rs[r]=ps.map(id=>idMap.get(id)||bySource.get(id)?.id||id);
   data.days=days;data.plans=clone(s.plans);data.weeklyHistory=clone(s.weeklyHistory);data.season=s.season;data.cloudRevision=revision;data.cloudBase=clone(s);
  },false);
  if(!ok)throw Error("Δεν αποθηκεύτηκε το κοινό ιστορικό στη συσκευή.");
- draft=null;deferred.clear();render();
+ draft=null;batchWizard=null;deferred.clear();render();
 }
 async function refreshCloud(action="refresh"){
  if(cloudBusy)return;const token=getWorkToken();if(!token){cloudBadge("Τοπικό ιστορικό · σύνδεση για συγχρονισμό","local");if(action==="manual")showWorkLogin();return}
@@ -337,20 +338,83 @@ function questions(){return orderedRoutes().flatMap(r=>CATS.filter(([k])=>!rec()
 const answered=q=>ids(q.k,q.r).length>0||skip(q.k,q.r);
 function nextQuestion(){const left=questions().filter(q=>!answered(q));return left.find(q=>!deferred.has(qkey(q.k,q.r)))||null}
 function startQuestion(q){draft={k:q.k,r:q.r,ids:[...ids(q.k,q.r)]};query=""}
+
+function batchPending(day, routes, cats) {
+ const groups=day?.pickGroups||[];
+ return routes.filter(r=>!day?.inactiveRoutes?.includes(r)&&!groups.some(g=>g.routes.includes(r))&&cats.every(k=>!day?.entries?.[k]?.[r]?.length&&!day?.skipped?.[k]?.[r]));
+}
+function batchStart(day,routes,teams,cats,id,available) {
+ if(!Array.isArray(routes)||!routes.length||new Set(routes).size!==routes.length||!routes.every(r=>batchPending(day,day.routes,cats).includes(r)))throw Error("Το δρομολόγιο δεν είναι πλέον εκκρεμές.");
+ if(!cats.every(k=>Array.isArray(teams[k])&&teams[k].length>=1&&teams[k].length<=2&&new Set(teams[k]).size===teams[k].length&&teams[k].every(available)))throw Error("Μη διαθέσιμο προσωπικό ή μη έγκυρη ομάδα.");
+ if((day.pickGroups||[]).some(g=>g.id===id))throw Error("Διπλή ομάδα.");
+ day.pickGroups??=[];
+ day.pickGroups.push({id,routes:routes.slice(),teams:Object.fromEntries(cats.map(k=>[k,teams[k].slice()])),done:[]});
+}
+function batchFinish(day,id,k,cats) {
+ const g=day.pickGroups?.find(x=>x.id===id);
+ if(!g||!cats.includes(k)||g.done.includes(k)||!g.teams[k]?.length)throw Error("Η εργασία δεν είναι εκκρεμής.");
+ if(g.routes.some(r=>day.entries?.[k]?.[r]?.length||day.skipped?.[k]?.[r]))throw Error("Υπάρχει ήδη καταχώριση.");
+ day.entries??={};day.entries[k]??={};
+ for(const r of g.routes)day.entries[k][r]=g.teams[k].slice();
+ g.done.push(k);
+}
+const pickCats=CATS.map(c=>c[0]);
+let selectedBatch=[],batchWizard=null,batchDate="";
+const activeBatch=()=> (rec()?.pickGroups||[]).filter(g=>g.done.length<pickCats.length);
+function resetBatchDate(){if(batchDate!==date){batchDate=date;selectedBatch=[];batchWizard=null}}
 function renderPicking(){
-const qs=questions(),done=qs.filter(answered),picks=qs.filter(q=>q.r!==JR),n=picks.filter(answered).length,t=picks.length;
-if(!draft){const q=nextQuestion();if(q)startQuestion(q)}
-const editing=!!draft&&answered(draft);
-const head='<div class="wiz-top"><button data-act="prev" aria-label="Προηγούμενη ημέρα">‹</button><button class="wiz-date" data-act="date-toggle">'+esc(label(date))+'</button><button data-act="next" aria-label="Επόμενη ημέρα">›</button><button data-tab="settings" aria-label="Ρυθμίσεις">⚙</button><small class="wiz-counter" title="Απαντημένες ερωτήσεις">'+done.length+'/'+qs.length+'</small></div><div class="wiz-date-field" hidden><input id="date" type="date" value="'+date+'"></div>';
-let card="";
-if(draft){const q=draft,cat=ALL.find(c=>c[0]===q.k),isJob=q.r===JR,question=isJob?"Ποιος πήγε στο πόστο «"+title(q.k)+"»;":"Ποιος μάζεψε "+({freezer:"την κατάψυξη",other:"τους άλλους χώρους",chill:"τη συντήρηση",dry:"το ξηρό"}[q.k])+";";
-card='<section class="panel wiz-card" style="--cat:'+(cat?.[3]||"#82e7b9")+'"><div class="wiz-meta"><span>'+ (isJob?"Λοιπές εργασίες":"Δρομολόγιο "+esc(q.r))+'</span><small>'+ (editing?"Διόρθωση":isJob?"Λοιπή εργασία":"Χώρος "+(CATS.findIndex(c=>c[0]===q.k)+1)+"/4")+'</small></div><h2>'+esc(question)+'</h2><div class="inline" id="inline"></div></section>';
-}else if(qs.some(q=>!answered(q))){card='<section class="panel wiz-card"><h2>Απομένουν '+(qs.length-done.length)+' ερωτήσεις</h2><button class="wide active" data-act="resume">Συνέχεια εκκρεμοτήτων</button></section>'}
-else{card='<section class="panel wiz-card complete">'+(qs.length?"✓ Όλες οι ερωτήσεις απαντήθηκαν.":"Δεν υπάρχουν προγραμματισμένες εργασίες.")+'</section>'}
-el("screen").innerHTML=head+'<div class="progress" role="progressbar" aria-label="Πρόοδος ημέρας" aria-valuenow="'+done.length+'" aria-valuemax="'+Math.max(1,qs.length)+'"><span style="width:'+(qs.length?done.length/qs.length*100:0)+'%"></span></div>'+card+
-(!data.staff.some(s=>s.active)?'<button data-tab="settings" class="wide wiz-add">Ρυθμίσεις προσωπικού</button>':'')+
-'<div class="wiz-bottom"><button class="wide" data-act="done">'+(showDone?"Απόκρυψη":"Ιστορικό ημέρας")+' ('+done.length+')</button></div>'+(showDone?'<div class="panel section">'+done.map(q=>'<div class="done-row"><span>'+ (q.r===JR?"":esc(q.r)+" · ")+title(q.k)+'<br><small>'+(skip(q.k,q.r)?"Δεν χρειάστηκε":staffIdentities(ids(q.k,q.r)))+'</small></span><button data-cat="'+q.k+'" data-route="'+esc(q.r)+'">Διόρθωση</button></div>').join("")+'</div>':"");
-if(draft)renderPicker()}
+ resetBatchDate();
+ const pending=batchPending(rec(),orderedRoutes(),pickCats);
+ selectedBatch=selectedBatch.filter(r=>pending.includes(r));
+ const head=daybar()+'<button data-tab="settings" class="wide">Ρυθμίσεις</button>';
+ if(batchWizard&&draft){
+ const cat=CATS[batchWizard.step];
+ el("screen").innerHTML=head+'<section class="panel wiz-card"><div class="wiz-meta"><span>'+esc(batchWizard.routes.join(" · "))+'</span><small>'+ (batchWizard.step+1)+'/4</small></div><h2>Ποιοι θα πάνε '+esc(cat[1])+';</h2><div class="inline" id="inline"></div></section>';
+ renderPicker();return;
+ }
+ const current=activeBatch();
+ const legacy=orderedRoutes().filter(r=>!rec()?.inactiveRoutes?.includes(r)&&!pending.includes(r)&&!current.some(g=>g.routes.includes(r))&&!pickCats.every(k=>ids(k,r).length||skip(k,r)));
+ const completed=orderedRoutes().filter(r=>!current.some(g=>g.routes.includes(r))&&pickCats.every(k=>ids(k,r).length||skip(k,r)));
+ const posts=jobs(date);
+ el("screen").innerHTML=head+'<section class="panel section"><h2>Εκκρεμή δρομολόγια</h2><div class="batch-grid">'+pending.map(r=>'<button class="route '+(selectedBatch.includes(r)?"selected active":"")+'" aria-pressed="'+selectedBatch.includes(r)+'" data-batch-route="'+esc(r)+'">'+esc(r)+'</button>').join("")+'</div>'+(!pending.length?'<small>Δεν υπάρχουν νέα εκκρεμή δρομολόγια.</small>':'<button class="wide active" data-act="batch-start" '+(!selectedBatch.length?"disabled":"")+'>Έναρξη μαζέματος ('+selectedBatch.length+')</button>')+'</section>'+
+ '<section class="panel section"><h2>Πόστα</h2><div class="batch-grid">'+posts.map(([k,t])=>'<button class="route" data-cat="'+k+'" data-route="'+JR+'"><span>'+esc(k==="creta"?"Κρέτα Φαρμ":t)+'</span><small>'+ids(k,JR).length+'/'+max(k)+'</small>'+staffIdentities(ids(k,JR))+'</button>').join("")+'</div></section>'+
+ '<section class="panel section"><h2>Μαζεύονται</h2>'+current.map(g=>'<div class="batch-group"><strong>'+esc(g.routes.join(" · "))+'</strong>'+CATS.map(([k,t])=>'<div class="done-row"><span>'+esc(t)+'<br>'+staffIdentities(g.teams[k])+'</span>'+(g.done.includes(k)?'<small>✓ Τέλος</small>':'<button data-batch-finish="'+esc(g.id)+'" data-zone="'+k+'">Τέλος</button>')+'</div>').join("")+'</div>').join("")+(!current.length?'<small>Δεν υπάρχουν ενεργά μαζέματα.</small>':'')+'</section>'+
+ (legacy.length?'<section class="panel section"><h2>Παλαιές ημιτελείς καταχωρίσεις</h2>'+legacy.map(r=>'<div class="batch-group"><strong>'+esc(r)+'</strong>'+CATS.map(([k,t])=>'<div class="done-row"><span>'+esc(t)+'</span><button data-cat="'+k+'" data-route="'+esc(r)+'">'+(ids(k,r).length||skip(k,r)?"Διόρθωση":"Επιλογή")+'</button></div>').join("")+'</div>').join("")+'</section>':'')+
+ '<section class="panel section"><button class="wide" data-act="done">Ιστορικό ημέρας ('+completed.length+')</button>'+(showDone?completed.map(r=>'<div class="batch-group"><strong>'+esc(r)+'</strong>'+CATS.map(([k,t])=>'<div class="done-row"><span>'+esc(t)+'<br>'+staffIdentities(ids(k,r))+'</span></div>').join("")+'</div>').join(""):'')+'</section>'+
+ (draft?'<section class="panel wiz-card"><h2>'+esc(title(draft.k))+'</h2><div class="inline" id="inline"></div></section>':'');
+ if(draft)renderPicker();
+}
+function renderBatchPicker(target){
+ const cat=pickCats[batchWizard.step];
+ target.innerHTML=syncControl()+'<small>Επίλεξε 1–2 άτομα · '+draft.ids.length+'/2</small><input type="search" id="search" placeholder="Αναζήτηση ονόματος…" value="'+esc(query)+'"><div class="chosen">'+draft.ids.map(id=>'<button data-person="'+esc(id)+'" class="selected">'+staffIdentity(id)+' ×</button>').join("")+'</div><div class="names" id="names"></div><button class="wide active" data-act="batch-next" '+(draft.ids.length<1?'disabled':'')+'>'+(batchWizard.step===3?'Έναρξη μαζέματος':'Επόμενο ›')+'</button><div class="wiz-actions"><button data-act="batch-back">'+(batchWizard.step?'Πίσω':'Άκυρο')+'</button><button data-act="batch-cancel">Άκυρο</button></div>';
+ renderNames();
+}
+function handleBatch(x){
+ resetBatchDate();
+ if(x.batchRoute){selectedBatch=selectedBatch.includes(x.batchRoute)?selectedBatch.filter(r=>r!==x.batchRoute):[...selectedBatch,x.batchRoute];render();return true}
+ if(x.act==="batch-start"){
+  if(!selectedBatch.length)return true;
+  batchWizard={routes:selectedBatch.slice(),step:0,teams:{}};draft={k:pickCats[0],r:"",ids:[]};query="";render();return true;
+ }
+ if(x.act==="batch-cancel"||x.act==="batch-back"){
+  if(x.act==="batch-back"&&batchWizard?.step>0){batchWizard.teams[draft.k]=draft.ids.slice();batchWizard.step--;const k=pickCats[batchWizard.step];draft={k,r:"",ids:(batchWizard.teams[k]||[]).slice()}}
+  else{batchWizard=null;draft=null}
+  query="";render();return true;
+ }
+ if(x.act==="batch-next"&&batchWizard&&draft){
+  if(!draft.ids.length||draft.ids.length>2||!draft.ids.every(id=>canSelect(id))){notify("Επίλεξε διαθέσιμο προσωπικό.");return true}
+  batchWizard.teams[draft.k]=draft.ids.slice();
+  if(batchWizard.step<3){batchWizard.step++;const k=pickCats[batchWizard.step];draft={k,r:"",ids:(batchWizard.teams[k]||[]).slice()};query="";render();return true}
+  const a=batchWizard;
+  if(save(()=>batchStart(makeDay(),a.routes,a.teams,pickCats,crypto.randomUUID(),id=>canSelect(id)))){batchWizard=null;draft=null;selectedBatch=[];render();notify("Ξεκίνησε το μάζεμα.")}
+  return true;
+ }
+ if(x.batchFinish){
+  if(save(()=>batchFinish(makeDay(),x.batchFinish,x.zone,pickCats))){render();notify("Ο χώρος ολοκληρώθηκε.")}
+  return true;
+ }
+ return false;
+}
 
 let settingsUnlocked=false,pinReturn="picking";
 function adminReady(){return workConnected&&getWorkToken()===workToken&&cloudAdmin}
@@ -372,7 +436,7 @@ function refreshDisplayedStaffIdentities(){for(const node of document.querySelec
 function staffIdentity(id){const s=data.staff.find(x=>x.id===id)||{id,name:"Παλαιά εγγραφή"};return '<span class="staff-identity" data-staff-id="'+esc(id)+'">'+avatarMarkup(s)+'<span class="staff-identity-name">'+esc(s.name)+'</span></span>'}
 function staffIdentities(list){return '<span class="staff-identities">'+list.map(staffIdentity).join("")+'</span>'}
 function renderNames(){const list=el("names");if(!list||!draft)return;const found=ranked(draft.k,date,query);list.innerHTML=found.map(s=>'<button data-person="'+esc(s.id)+'" class="'+(draft.ids.includes(s.id)?"selected":"")+'" aria-pressed="'+draft.ids.includes(s.id)+'" '+(draft.ids.length>=max(draft.k)&&!draft.ids.includes(s.id)?"disabled":"")+'>'+avatarMarkup(s)+'<span class="staff-label">'+esc(s.name)+(onLeave(s,date)?" · Άδεια":"")+'</span></button>').join("")||'<small>'+(data.staff.some(s=>s.active)?"Δεν υπάρχουν διαθέσιμα ονόματα για την επιλογή.":"Δεν έχει συνδεθεί προσωπικό.")+'</small>'}
-function renderPicker(){const target=el("inline");if(!target||!draft)return;const editing=answered(draft),limit=max(draft.k),required=min(draft.k);if(!data.staff.some(s=>s.active)&&!editing){target.innerHTML=syncControl()+'<div class="roster-empty"><p>Συνδέσου στο κοινό μητρώο προσωπικού.</p><button id="staffConnect" data-act="sync-staff" class="wide active" '+(staffSyncBusy?"disabled":"")+'>'+(staffSyncBusy?"Φόρτωση…":"Σύνδεση κοινού προσωπικού")+'</button><button data-tab="settings" class="wide">Ρυθμίσεις προσωπικού</button></div><div class="wiz-actions"><button data-act="skip">Δεν χρειάστηκε</button><button data-act="later">Αργότερα</button></div>';return}target.innerHTML=syncControl()+'<div class="wiz-select"><small>Επίλεξε '+(required===limit?limit+" "+(limit===1?"άτομο":"άτομα"):"1–"+limit+" άτομα")+'</small><small>'+draft.ids.length+'/'+limit+'</small></div><div class="search-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="search" placeholder="Αναζήτηση ονόματος…" value="'+esc(query)+'" autocomplete="off"></div><div class="chosen">'+draft.ids.map(id=>'<button data-person="'+esc(id)+'" class="selected">'+staffIdentity(id)+' <span aria-hidden="true">×</span></button>').join(" ")+'</div><div class="names" id="names"></div><button data-act="commit" class="wide active wiz-next" '+(draft.ids.length<required?"disabled":"")+'>'+(editing?"Αποθήκευση διόρθωσης":"Επόμενο ›")+'</button><div class="wiz-actions"><button data-act="skip">Δεν χρειάστηκε</button><button data-act="'+(editing?"cancel":"later")+'">'+(editing?"Άκυρο":"Αργότερα")+'</button>'+(editing?'<button data-act="undo">Επαναφορά</button>':'')+'</div>';renderNames()}
+function renderPicker(){const target=el("inline");if(!target||!draft)return;if(batchWizard){renderBatchPicker(target);return;}const editing=answered(draft),limit=max(draft.k),required=min(draft.k);if(!data.staff.some(s=>s.active)&&!editing){target.innerHTML=syncControl()+'<div class="roster-empty"><p>Συνδέσου στο κοινό μητρώο προσωπικού.</p><button id="staffConnect" data-act="sync-staff" class="wide active" '+(staffSyncBusy?"disabled":"")+'>'+(staffSyncBusy?"Φόρτωση…":"Σύνδεση κοινού προσωπικού")+'</button><button data-tab="settings" class="wide">Ρυθμίσεις προσωπικού</button></div><div class="wiz-actions"><button data-act="skip">Δεν χρειάστηκε</button><button data-act="later">Αργότερα</button></div>';return}target.innerHTML=syncControl()+'<div class="wiz-select"><small>Επίλεξε '+(required===limit?limit+" "+(limit===1?"άτομο":"άτομα"):"1–"+limit+" άτομα")+'</small><small>'+draft.ids.length+'/'+limit+'</small></div><div class="search-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="search" placeholder="Αναζήτηση ονόματος…" value="'+esc(query)+'" autocomplete="off"></div><div class="chosen">'+draft.ids.map(id=>'<button data-person="'+esc(id)+'" class="selected">'+staffIdentity(id)+' <span aria-hidden="true">×</span></button>').join(" ")+'</div><div class="names" id="names"></div><button data-act="commit" class="wide active wiz-next" '+(draft.ids.length<required?"disabled":"")+'>'+(editing?"Αποθήκευση διόρθωσης":"Επόμενο ›")+'</button><div class="wiz-actions"><button data-act="skip">Δεν χρειάστηκε</button><button data-act="'+(editing?"cancel":"later")+'">'+(editing?"Άκυρο":"Αργότερα")+'</button>'+(editing?'<button data-act="undo">Επαναφορά</button>':'')+'</div>';renderNames()}
 function renderHistory(){const ds=Object.entries(data.days).filter(([d])=>d.startsWith(month)).sort(([a],[b])=>b.localeCompare(a));el("screen").innerHTML='<div class="controls"><input id="month" type="month" value="'+month+'"><small>'+ds.length+' ημέρες</small></div>'+ds.map(([d,x])=>'<details class="panel history-card"><summary><strong>'+esc(label(d))+'</strong><small>▾</small></summary>'+[...x.routes.map(r=>[r,CATS]),[JR,jobs(d)]].map(([r,cs])=>'<h3>'+ (r===JR?"Λοιπές εργασίες":"Δρομολόγιο "+esc(r))+'</h3>'+cs.map(([k,t])=>'<div class="history-line"><strong>'+t+'</strong><span>'+(ids(k,r,d).length?staffIdentities(ids(k,r,d)):skip(k,r,d)?"Δεν χρειάστηκε":x.inactiveRoutes?.includes(r)?"Εκτός προγράμματος":"Εκκρεμές")+'</span></div>').join("")).join("")+'<button data-open="'+d+'">Άνοιγμα ημέρας</button></details>').join("")+(!ds.length?'<p class="empty">Δεν υπάρχουν καταχωρίσεις.</p>':'')}
 function renderStats(){const cs=group==="pick"?CATS:JOBS,ds=selectedDays(),sum=s=>cs.reduce((n,[k])=>n+s.counts[k],0),rows=totals(ds).sort((a,b)=>sum(b)-sum(a)||a.name.localeCompare(b.name,"el"));el("screen").innerHTML=daybar()+'<div class="filters">'+[["day","Ημέρα"],["week","Εβδομ."],["month","Μήνας"],["year","Έτος"],["all","Όλα"]].map(([v,t])=>'<button data-period="'+v+'" class="'+(v===period?"active":"")+'">'+t+'</button>').join("")+'</div><div class="filters"><button data-group="pick" class="'+(group==="pick"?"active":"")+'">Picking</button><button data-group="jobs" class="'+(group==="jobs"?"active":"")+'">Λοιπές εργασίες</button></div><small>'+Object.keys(ds).length+' ημέρες με καταγραφές</small><div class="panel scroll"><table class="table"><thead><tr><th>Προσωπικό</th>'+cs.map(([k,t])=>'<th>'+({freezer:"ΚΤΨ",other:"Άλλοι",chill:"Συντ.",orders:"Παρ/λίες",receiving:"Παραλ.",putaway:"Τακτ."}[k]||t)+'</th>').join("")+'<th>Σύνολο</th></tr></thead><tbody>'+rows.map(s=>'<tr><td>'+staffIdentity(s.id)+'</td>'+cs.map(([k])=>'<td>'+s.counts[k]+'</td>').join("")+'<td>'+sum(s)+'</td></tr>').join("")+'</tbody></table></div><p class="muted">Κάθε συμμετοχή μετρά μία φορά, ακόμη και σε ημιτελή ημέρα.</p><button class="wide" data-act="export">Εξαγωγή CSV περιόδου</button>'}
 function renderSettings(){const rows=weeklyAt(athensDay())[planDay]||[],active=rows.filter(x=>x.enabled).length;
@@ -384,13 +448,13 @@ function downloadFullBackup(){
  const a=document.createElement("a");a.href=url;a.download="apothiki-backup-"+athensDay()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function exportCsv(){const lines=[["Ημερομηνία","Δρομολόγιο","Κατηγορία","Εργαζόμενος"]];for(const [d,x] of Object.entries(selectedDays()).sort())for(const [k,rs] of Object.entries(x.entries||{}))for(const [r,ps] of Object.entries(rs))for(const id of ps)lines.push([d,r===JR?"":r,title(k),name(id)]);const csv=lines.map(r=>r.map(s=>'"'+String(s).replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"').join(";")).join("\r\n"),url=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="apothiki-"+date+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const x=b.dataset;if(x.tab){if(x.tab==="settings"){openSettings();return}settingsUnlocked=false;tab=x.tab;draft=null;render();return}if(x.open){date=x.open;tab="picking";showDone=true;deferred.clear();draft=null;render();return}if(x.weekday){planDay=Number(x.weekday);render();return}if(x.period){period=x.period;render();return}if(x.group){group=x.group;render();return}if(x.cat){if(data.cloudRevision&&!cloudAdmin&&answered({k:x.cat,r:x.route})){notify("Μόνο ο Admin διορθώνει υπάρχουσες καταχωρίσεις.");return}startQuestion({k:x.cat,r:x.route});render();return}if(x.person&&draft){const id=x.person;if(!draft.ids.includes(id)&&!canSelect(id)){notify("Ο εργαζόμενος δεν είναι διαθέσιμος την ημέρα αυτή.");return}draft.ids=draft.ids.includes(id)?draft.ids.filter(v=>v!==id):draft.ids.length<max(draft.k)?[...draft.ids,id]:draft.ids;query="";renderPicker();return}
-if(["add-route","day-routes","staff","backup-json"].includes(x.act)&&!(tab==="settings"&&settingsUnlocked&&adminReady()))return;if(["add-route","day-routes"].includes(x.act)&&data.cloudRevision&&!cloudAdmin){notify("Μόνο ο Admin αλλάζει το κοινό πρόγραμμα.");return}switch(x.act){case"cancel-pin":settingsUnlocked=false;tab=pinReturn==="pin"?"picking":pinReturn;render();break;case"sync-staff":void syncStaff();break;case"work-logout":void logoutWork();break;case"cloud-refresh":void refreshCloud("manual");break;case"cloud-init":if(adminReady()&&tab==="settings"&&cloudMode==="initial")void refreshCloud("init");break;case"cloud-adopt":void refreshCloud("adopt");break;case"cloud-backup":downloadFullBackup();break;case"prev":case"next":date=move(date,x.act==="prev"?-1:1);deferred.clear();draft=null;render();break;case"date-toggle":{const field=document.querySelector(".wiz-date-field");if(field)field.hidden=!field.hidden;break}case"done":showDone=!showDone;render();break;case"cancel":draft=null;render();break;case"later":if(draft){deferred.add(qkey(draft.k,draft.r));draft=null;render()}break;case"resume":deferred.clear();draft=null;render();break;
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const x=b.dataset;if(handleBatch(x))return;if(x.tab){batchWizard=null;if(x.tab==="settings"){openSettings();return}settingsUnlocked=false;tab=x.tab;draft=null;render();return}if(x.open){date=x.open;tab="picking";showDone=true;deferred.clear();draft=null;render();return}if(x.weekday){planDay=Number(x.weekday);render();return}if(x.period){period=x.period;render();return}if(x.group){group=x.group;render();return}if(x.cat){batchWizard=null;if(data.cloudRevision&&!cloudAdmin&&answered({k:x.cat,r:x.route})){notify("Μόνο ο Admin διορθώνει υπάρχουσες καταχωρίσεις.");return}startQuestion({k:x.cat,r:x.route});render();return}if(x.person&&draft){const id=x.person;if(!draft.ids.includes(id)&&!canSelect(id)){notify("Ο εργαζόμενος δεν είναι διαθέσιμος την ημέρα αυτή.");return}draft.ids=draft.ids.includes(id)?draft.ids.filter(v=>v!==id):draft.ids.length<max(draft.k)?[...draft.ids,id]:draft.ids;query="";renderPicker();return}
+if(["add-route","day-routes","staff","backup-json"].includes(x.act)&&!(tab==="settings"&&settingsUnlocked&&adminReady()))return;if(["add-route","day-routes"].includes(x.act)&&data.cloudRevision&&!cloudAdmin){notify("Μόνο ο Admin αλλάζει το κοινό πρόγραμμα.");return}switch(x.act){case"cancel-pin":settingsUnlocked=false;tab=pinReturn==="pin"?"picking":pinReturn;render();break;case"sync-staff":void syncStaff();break;case"work-logout":void logoutWork();break;case"cloud-refresh":void refreshCloud("manual");break;case"cloud-init":if(adminReady()&&tab==="settings"&&cloudMode==="initial")void refreshCloud("init");break;case"cloud-adopt":void refreshCloud("adopt");break;case"cloud-backup":downloadFullBackup();break;case"prev":case"next":batchWizard=null;date=move(date,x.act==="prev"?-1:1);deferred.clear();draft=null;render();break;case"date-toggle":{const field=document.querySelector(".wiz-date-field");if(field)field.hidden=!field.hidden;break}case"done":showDone=!showDone;render();break;case"cancel":draft=null;render();break;case"later":if(draft){deferred.add(qkey(draft.k,draft.r));draft=null;render()}break;case"resume":deferred.clear();draft=null;render();break;
 case"commit":case"skip":case"undo":if(draft){const {k,r,ids:ps}=draft;if(data.cloudRevision&&!cloudAdmin&&answered(draft)){notify("Μόνο ο Admin διορθώνει υπάρχουσες καταχωρίσεις.");break;}if(x.act==="commit"&&(ps.length<min(k)||ps.length>max(k)))break;if(x.act==="commit"&&ps.some(id=>!canSelect(id)&&!ids(k,r).includes(id))){notify("Ο εργαζόμενος έχει άδεια ή δεν είναι ενεργός.");break;}if(x.act==="skip"&&ids(k,r).length&&!confirm("Να ακυρωθεί η υπάρχουσα καταχώριση;"))break;if(save(()=>{const a=makeDay();a.entries[k]??={};a.skipped[k]??={};delete a.entries[k][r];delete a.skipped[k][r];if(x.act==="commit")a.entries[k][r]=ps.slice();if(x.act==="skip")a.skipped[k][r]=true})){deferred.delete(qkey(k,r));draft=null;showDone=false;if(x.act==="undo")startQuestion({k,r});render();notify("Αποθηκεύτηκε.")}}break;
 case"add-route":if(addWeekly(el("newRoute").value)){draft=null;render();notify("Προστέθηκε και ενεργοποιήθηκε το δρομολόγιο.")}break;
 case"day-routes":{const next=safe(el("todayRoutes").value.split("\n")),used=CATS.flatMap(([k])=>Object.keys(rec()?.entries?.[k]||{}).concat(Object.keys(rec()?.skipped?.[k]||{})));if(used.some(r=>!next.includes(r))){notify("Δεν αφαιρείται δρομολόγιο με ιστορικό. Χρησιμοποίησε «Δεν χρειάστηκε».");break}if(save(()=>{const a=makeDay();a.routes=next;a.manualRoutes=true;a.inactiveRoutes=[]})){render();notify("Αποθηκεύτηκε η ημέρα.")}break}
 case"backup-json":downloadFullBackup();break;case"export":exportCsv();break}});
-document.addEventListener("change",e=>{const {id,value}=e.target;if(id==="date"&&value){date=value;deferred.clear();draft=null;render()}if(id==="month"&&value){month=value;render()}if(e.target.dataset?.weekRoute!==undefined&&tab==="settings"&&settingsUnlocked&&adminReady()){if(data.cloudRevision&&!cloudAdmin){render();notify("Μόνο ο Admin αλλάζει το κοινό πρόγραμμα.");return}const ok=toggleWeekly(e.target.dataset.weekRoute,e.target.checked);draft=null;render();if(ok)notify("Αποθηκεύτηκε το εβδομαδιαίο πρόγραμμα.")}});
+document.addEventListener("change",e=>{const {id,value}=e.target;if(id==="date"&&value){batchWizard=null;date=value;deferred.clear();draft=null;render()}if(id==="month"&&value){month=value;render()}if(e.target.dataset?.weekRoute!==undefined&&tab==="settings"&&settingsUnlocked&&adminReady()){if(data.cloudRevision&&!cloudAdmin){render();notify("Μόνο ο Admin αλλάζει το κοινό πρόγραμμα.");return}const ok=toggleWeekly(e.target.dataset.weekRoute,e.target.checked);draft=null;render();if(ok)notify("Αποθηκεύτηκε το εβδομαδιαίο πρόγραμμα.")}});
 
 document.addEventListener("input",e=>{if(e.target.id==="search"){query=e.target.value;renderNames()}});
 if(typeof window!=="undefined"&&window.self!==window.top)document.documentElement.classList.add("embedded");
