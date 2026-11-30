@@ -412,7 +412,7 @@ const PICK_SEQUENCE=["freezer","other","dry","chill"];
 function routePending(r){return PICK_SEQUENCE.filter(k=>!ids(k,r).length&&!skip(k,r))}
 function pendingRoutes(){return routes().filter(r=>!rec()?.inactiveRoutes?.includes(r)&&routePending(r).length)}
 function athensTime(){return new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date())}
-function canStartRoute(){return date<=athensDay()}
+function canStartRoute(){return date<athensDay()||(date===athensDay()&&athensTime()>="09:00")}
 function startLabel(t){return t?new Intl.DateTimeFormat("el-GR",{timeZone:"Europe/Athens",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(t)):"—"}
 function routeStart(r,d=date){return data.days[d]?.startedAt?.[r]||""}
 function selectPickRoute(r){if(!pendingRoutes().includes(r)||!canStartRoute())return;if(date===athensDay()&&!routeStart(r)&&!save(()=>{const a=makeDay();a.startedAt??={};a.startedAt[r]??=new Date().toISOString()}))return;activePickRoute=r;activePickDay=date;deferred.clear();draft=null;render()}
