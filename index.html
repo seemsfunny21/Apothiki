@@ -224,7 +224,26 @@ html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .daily-posts-grid .daily-post:disabled{opacity:.82}
 .daily-posts-grid .daily-post.active{border-color:#8ec8ff;box-shadow:0 0 10px #3998ff44}
 .daily-posts-off{display:grid;gap:4px;padding:9px 10px;margin:8px 0;border:1px solid #334964;border-radius:10px;font-size:12px;line-height:1.4}
-</style><style>.pick-route-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.pick-route-choice{display:grid;gap:5px;text-align:left;min-height:54px;padding:9px;border:1px solid #518ec5;background:linear-gradient(145deg,#244e7b,#183b61);border-radius:11px}.pick-route-choice strong{overflow-wrap:anywhere}.pick-route-choice small{font-size:11px}.pick-route-nav{display:flex;align-items:center;justify-content:space-between;margin:5px 0 8px;gap:7px}.pick-route-nav button{padding:5px 8px;font-size:12px}</style></head><body><main>
+</style><style>.pick-route-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.pick-route-choice{display:grid;gap:5px;text-align:left;min-height:54px;padding:9px;border:1px solid #518ec5;background:linear-gradient(145deg,#244e7b,#183b61);border-radius:11px}.pick-route-choice strong{overflow-wrap:anywhere}.pick-route-choice small{font-size:11px}.pick-route-nav{display:flex;align-items:center;justify-content:space-between;margin:5px 0 8px;gap:7px}.pick-route-nav button{padding:5px 8px;font-size:12px}
+/* Larger, easier-to-tap staff choices in the picking screen. */
+.wiz-card .names{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wiz-card .names button{min-height:64px;height:auto;max-height:none;padding:8px 9px;gap:9px;font-size:14px;line-height:1.2;border-radius:13px}
+.wiz-card .names .staff-avatar{width:44px;height:44px;flex:0 0 44px;border-width:2px}
+.wiz-card .names .staff-label{font-size:14px;font-weight:750;overflow-wrap:anywhere}
+.wiz-card .names button.selected:after{right:5px;top:4px;font-size:13px}
+@media(min-width:650px){
+ .wiz-card .names{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+ .wiz-card .names button{min-height:68px}
+ .wiz-card .names .staff-avatar{width:48px;height:48px;flex-basis:48px}
+}
+@media(max-width:350px){
+ .wiz-card .names{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .wiz-card .names button{min-height:58px;padding:6px;gap:6px;font-size:12px}
+ .wiz-card .names .staff-avatar{width:38px;height:38px;flex-basis:38px}
+ .wiz-card .names .staff-label{font-size:12px}
+}
+
+</style></head><body><main>
 <header class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 3l9 6v12H3zM7 21V10h10v11M7 14h10M7 17h10"/></svg></div><div><h1>Αποθήκη</h1><small>Οργάνωση picking</small></div><span class="local-tag">Τοπική έκδοση</span><button type="button" id="workExit" data-act="work-logout" hidden>Έξοδος</button></header>
 <nav class="tabs" aria-label="Ενότητες"><button data-tab="picking" class="active">Μάζεμα</button><button data-tab="history">Ιστορικό</button><button data-tab="stats">Στατιστικά</button></nav>
 <div id="cloudBar" class="panel section" style="padding:7px"></div><div id="screen"></div><div id="status" role="status" class="status"></div>
