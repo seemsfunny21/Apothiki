@@ -272,7 +272,7 @@ function applyRoster(records,leaves){
 }
 function onLeave(s,d){const canonical=s.sourceId||s.id;return (data.leaveRanges||[]).some(l=>l.staffId===canonical&&l.start<=d&&l.end>=d)}
 function availablePerson(s,d){return !!s&&s.active&&!onLeave(s,d)}
-function canSelect(id,d=date,k=draft?.k){return availablePerson(data.staff.find(s=>s.id===id),d)}
+function canSelect(id,d=date){return availablePerson(data.staff.find(s=>s.id===id),d)}
 function workPhoto(v){return typeof v==="string"&&v.length<=100000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v)}
 function showWorkLogin(){
  if(el("workDialog"))return;
