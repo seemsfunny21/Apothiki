@@ -271,7 +271,7 @@ function rosterFromSource(records){
  // The authoritative registry includes inactive staff and all roles.
  const map=new Map(records.map(s=>[s.id,s]));
  if(data.staffLinked&&data.staff.some(s=>s.active&&s.sourceId&&!map.has(s.sourceId)&&!Object.values(STAFF_ALIASES).includes(s.sourceId)))throw Error("Ελλιπές μητρώο. Το υπάρχον προσωπικό διατηρήθηκε.");
- return records.filter(s=>["driver","warehouse"].includes(s.role)).map(s=>({sourceId:s.id,name:clean(s.name),role:s.role,active:s.active,aliasId:STAFF_ALIASES[s.id]||""}));
+ return records.filter(s=>["driver","warehouse","other"].includes(s.role)).map(s=>({sourceId:s.id,name:clean(s.name),role:s.role,active:s.active,aliasId:STAFF_ALIASES[s.id]||""}));
 }
 function applyRoster(records,leaves){
  const roster=rosterFromSource(records),used=new Set();
