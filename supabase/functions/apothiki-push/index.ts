@@ -88,7 +88,16 @@ function pending(s:any,date:string,day:number){
  for(const k of ["orders","receiving","putaway",...(day===3?["ioniki"]:[]),...(day<=4?["creta"]:[])])if(!done(k,"@job"))n++;
  return n;
 }
-async function dispatch(){
+async function sendNativeFcm(cronToken:string,payload:Record<string,unknown>){
+ const response=await fetch("https://zrbmsziipzabnniqcpav.supabase.co/functions/v1/voltes-fcm",{
+  method:"POST",headers:{"Content-Type":"application/json","x-douleia-cron-secret":cronToken},
+  body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)
+ });
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok||result.ok!==true)throw new Error("Native FCM dispatch failed ("+response.status+"): "+String(result.error||"unknown"));
+ return result;
+}
+async function dispatch(cronToken:string){
  const now=new Date(),parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Athens",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(now),get=(k:string)=>parts.find(x=>x.type===k)?.value||"";
  const date=get("year")+"-"+get("month")+"-"+get("day"),time=get("hour")+":"+get("minute"),day=new Date(date+"T12:00:00Z").getUTCDay();
  if(day<1||day>5)return reply({ok:true,reason:"weekend"});
@@ -103,7 +112,14 @@ async function dispatch(){
   try{await send(device,{title:"🔔 Αποθήκη · Εκκρεμείς καταχωρίσεις",body:"Υπάρχουν "+count+" εκκρεμείς καταχωρίσεις. Μην ξεχάσεις να δηλώσεις ποιοι μάζεψαν τα δρομολόγια.",tag:"apothiki-"+date+"-"+time,url:APP});delivered++;}
   catch(e){failed++;if([404,410].includes(status(e)))await db.from("apothiki_push_devices").update({enabled:false}).eq("device_id",device.device_id);console.error("Warehouse push failed",status(e));}
  }
- return reply({ok:true,pending:count,delivered,failed});
+ let nativeSent=0,nativeFailed=0;
+  try{
+   const native=await sendNativeFcm(cronToken,{action:"sendApothiki",deliveryKey:date+"-"+time,
+    title:"🔔 Αποθήκη · Εκκρεμείς καταχωρίσεις",
+    body:"Υπάρχουν "+count+" εκκρεμείς καταχωρίσεις. Μην ξεχάσεις να δηλώσεις ποιοι μάζεψαν τα δρομολόγια."});
+   nativeSent=Number(native.sent||0);
+  }catch(e){nativeFailed++;console.error("Apothiki native FCM failed",String(e).slice(0,250));}
+  return reply({ok:true,pending:count,delivered,failed,nativeSent,nativeFailed});
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:HEADERS});
@@ -111,7 +127,7 @@ Deno.serve(async req=>{
  if(req.method!=="POST")return error("Method not allowed",405);
  try{
  const raw=await req.text();if(raw.length>12000)return error("Request too large",413);let b:any;try{b=JSON.parse(raw)}catch{return error("Invalid JSON")}
- if(b.action==="dispatch"){const c=await secret("cron");if(!c?.token||req.headers.get("X-Douleia-Cron-Secret")!==c.token)return error("Forbidden",403);return await dispatch();}
+ if(b.action==="dispatch"){const c=await secret("cron");if(!c?.token||req.headers.get("X-Douleia-Cron-Secret")!==c.token)return error("Forbidden",403);return await dispatch(c.token);}
  const token=req.headers.get("x-predictions-session")||"";
  if(!/^[a-f0-9]{64}$/.test(token))return error("Χρειάζεται σύνδεση.",401);
  const access=await fetch("https://zrbmsziipzabnniqcpav.supabase.co/functions/v1/predictions-account",{method:"POST",headers:{"Content-Type":"application/json","x-predictions-session":token},body:JSON.stringify({action:"work_access"}),signal:AbortSignal.timeout(8000)});
