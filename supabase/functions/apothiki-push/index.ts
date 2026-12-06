@@ -118,6 +118,7 @@ async function dispatch(cronToken:string){
     title:"🔔 Αποθήκη · Εκκρεμείς καταχωρίσεις",
     body:"Υπάρχουν "+count+" εκκρεμείς καταχωρίσεις. Μην ξεχάσεις να δηλώσεις ποιοι μάζεψαν τα δρομολόγια."});
    nativeSent=Number(native.sent||0);
+   nativeFailed=Number(native.failed||0);
   }catch(e){nativeFailed++;console.error("Apothiki native FCM failed",String(e).slice(0,250));}
   return reply({ok:true,pending:count,delivered,failed,nativeSent,nativeFailed});
 }
